@@ -12,6 +12,7 @@ from app.custom.portfolio_risk import cloud, create_router
 from app.custom.portfolio_risk.engine import Bar, Market, Quote, demo, evaluate, levels
 from app.custom.portfolio_risk.feeds import LocalFeed, TargetedFeed, previous_day
 from app.custom.portfolio_risk.monitor import Monitor
+from app.custom.portfolio_risk.public_feed import PublicFeed
 from app.custom.portfolio_risk.research import Report, analyze, load_report, scan, store_report
 from app.market_time import CN_TZ
 from app.services import auth
@@ -118,6 +119,19 @@ def test_monitor_dedup_restore_recovery_and_failed_delivery(tmp_path):
     lots.delete_one(tmp_path, LOT["id"])
     m.tick(NOW)
     assert not m.snapshot(NOW)["rows"] and not m.book["states"]
+
+
+def test_public_feed_hides_legacy_missing_fuyao_key_events(tmp_path):
+    key_event = {"state": "missing", "note": "未配置扶摇行情密钥"}
+    current_issue = {"state": "missing", "note": "腾讯未返回最近完整日线，暂停信号"}
+    warning = {"state": "warn", "note": "盘中跌破保护线"}
+    events = [key_event] * 26 + [current_issue, warning]
+    store = SimpleNamespace(positions=list, book=lambda: {"states": {}, "events": events})
+    public = Monitor(tmp_path, PublicFeed(), "cloud", ("未开启", None), store=store)
+    assert public.snapshot(NOW)["events"] == [current_issue, warning]
+    assert public.book["events"] == [key_event] * 26 + [current_issue, warning]
+    fuyao = Monitor(tmp_path, TargetedFeed(""), "cloud", ("未开启", None), store=store)
+    assert fuyao.snapshot(NOW)["events"][0] == key_event
 
 
 def test_tsp_repository_read_only_and_stale():

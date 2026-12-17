@@ -613,7 +613,9 @@ export default function Page({ standalone = false }: { standalone?: boolean }) {
             </span>
             <div>
               <h1>持仓风控</h1>
-              <small>TSP · {data.storage === 'mysql' ? '云端共享 · 1.4' : local ? '本地研究' : '云端监控'}</small>
+              {!standalone && (
+                <small>TSP · {data.storage === 'mysql' ? '云端共享 · 1.4' : local ? '本地研究' : '云端监控'}</small>
+              )}
             </div>
           </div>
           <div className="pr-inline">

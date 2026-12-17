@@ -11,6 +11,7 @@ from app.services.trading_day import announced_weekday_closures, cached_verdict
 from .engine import Bar, Market, Quote, positive, session
 
 SYMBOL = re.compile(r"[0-9]{6}\.(?:SH|SZ|BJ)\Z")
+FUYAO_KEY_MISSING = "未配置扶摇行情密钥"
 
 
 def previous_day(day: date) -> date:
@@ -164,7 +165,7 @@ class TargetedFeed:
 
     def read(self, symbols, now):
         if not self.client:
-            return {s: _issue("未配置扶摇行情密钥") for s in symbols}
+            return {s: _issue(FUYAO_KEY_MISSING) for s in symbols}
         if not symbols:
             return {}
         if len(symbols) > 5 or not all(SYMBOL.fullmatch(s) for s in symbols):

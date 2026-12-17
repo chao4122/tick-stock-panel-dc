@@ -14,7 +14,8 @@ from app.services.fs_utils import atomic_write_text
 from app.strategy import lots
 
 from .engine import MAX_AGE, Market, evaluate, recover, session
-from .feeds import SYMBOL
+from .feeds import FUYAO_KEY_MISSING, SYMBOL
+from .public_feed import PublicFeed
 
 logger = logging.getLogger(__name__)
 PRIORITY = ("stop", "confirmed", "warn", "missing", "wait", "target", "recovered", "new", "normal")
@@ -213,12 +214,20 @@ class Monitor:
                 rows.append(row)
             if missing:
                 rows = [evaluate(p, Market([], "offline", issue=missing), now) for p in positions]
+            events = self.book["events"]
+            if isinstance(self.feed, PublicFeed):
+                # Imported Fuyao setup errors do not apply to the current public feed.
+                events = [
+                    event
+                    for event in events
+                    if not (event["state"] == "missing" and event["note"] == FUYAO_KEY_MISSING)
+                ]
             return deepcopy(
                 {
                     "mode": self.mode,
                     "channel": self.channel,
                     "rows": rows,
-                    "events": self.book["events"][:25],
+                    "events": events[:25],
                     "issue": missing,
                     "checked_at": self.at.isoformat() if self.at else None,
                 }

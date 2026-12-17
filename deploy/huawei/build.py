@@ -9,7 +9,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-IMAGE = "tsp-portfolio:1.3.0"
+IMAGE = "tsp-portfolio:1.4.0"
 
 
 def context() -> bytes:

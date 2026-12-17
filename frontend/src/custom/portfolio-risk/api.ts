@@ -146,6 +146,7 @@ export type Report = {
   }[]
 }
 export type Overview = {
+  storage?: 'mysql' | 'file'
   mode: 'local' | 'cloud'
   rows: Row[]
   events: Event[]
@@ -157,6 +158,9 @@ export type Overview = {
 }
 const root = '/api/custom/portfolio-risk'
 export const riskApi = {
+  history: () => request<{ runs: { run_id: string; strategy_id: string; created_at: string; summary: {
+    total_return: number | null; max_drawdown: number | null; n_trades: number | null
+  } }[] }>(root + '/runs', { quiet: true, cache: 'no-store' }),
   overview: () => request<Overview>(root, { quiet: true, cache: 'no-store', timeoutMs: 8000 }),
   demo: (stage: string) => request<Row>(root + '/demo/' + stage, { quiet: true }),
   backtest: (start: string, end: string) =>

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 from contextlib import asynccontextmanager
 from typing import Literal
@@ -12,6 +13,7 @@ from pydantic import ValidationError
 from app.extensions import BACKEND_EXTENSION_API_VERSION, BackendExtensionRegistrar
 from app.market_time import cn_now
 
+from .client import CloudClient
 from .engine import demo
 from .feeds import LocalFeed
 from .monitor import Monitor
@@ -26,6 +28,15 @@ async def desktop_worker(app):
     repo = getattr(app.state, "repo", None)
     if repo is None:
         yield
+        return
+    if "TSP_CLOUD_URL" in os.environ or os.getenv("TSP_SHARED") == "1":
+        client = CloudClient(repo.store.data_dir)
+        app.state.portfolio_risk = client
+        app.state.shared_portfolio = client
+        try:
+            yield
+        finally:
+            client.close()
         return
     worker = Monitor(repo.store.data_dir, LocalFeed(repo), "local")
     app.state.portfolio_risk = worker
@@ -50,14 +61,29 @@ def create_router(cloud: bool = False):
             raise HTTPException(503, "持仓服务尚未就绪")
         return worker
 
+    def current_report(worker, now):
+        return (
+            worker.load() if isinstance(worker, CloudClient) else load_report(worker.directory, now)
+        )
+
+    def publish(worker, report, now):
+        if isinstance(worker, CloudClient):
+            return worker.publish(report)
+        return store_report(worker.directory, report, now)
+
     @router.get("")
     def overview(request: Request, response: Response):
         response.headers["Cache-Control"] = "no-store"
         worker = service(request)
         now = cn_now()
         data = worker.snapshot(now)
+        if isinstance(worker, CloudClient):
+            return data
+        data["storage"] = "mysql" if worker.store else "file"
         try:
-            data["research"] = load_report(worker.directory, now)
+            data["research"] = (
+                worker.store.report(now) if worker.store else load_report(worker.directory, now)
+            )
         except (OSError, ValueError, KeyError):
             data["research"] = None
             data["report_error"] = "无法校验研究摘要，请检查文件"
@@ -77,8 +103,15 @@ def create_router(cloud: bool = False):
             if not write_lock.acquire(blocking=False):
                 raise HTTPException(409, "请等待本地计算完成")
             try:
-                return attach_baseline(worker.directory, run_id, cn_now())
-            except (KeyError, TypeError, ValueError, OSError):
+                return attach_baseline(
+                    worker.directory,
+                    run_id,
+                    cn_now(),
+                    getattr(request.app.state, "shared_portfolio", None),
+                )
+            except OSError:
+                raise HTTPException(503, "无法读取回测记录，请核对云端上传状态") from None
+            except (KeyError, TypeError, ValueError):
                 raise HTTPException(422, "请核对回测编号、策略设置与研究日期") from None
             finally:
                 write_lock.release()
@@ -92,7 +125,7 @@ def create_router(cloud: bool = False):
                 raise HTTPException(409, "请等待本地计算完成")
             try:
                 now = cn_now()
-                current = load_report(worker.directory, now)
+                current = current_report(worker, now)
                 if not current:
                     raise HTTPException(422, "请先完成本地扫描")
                 report = Report.model_validate(current["report"])
@@ -104,7 +137,7 @@ def create_router(cloud: bool = False):
                     raise HTTPException(409, "行情或行业表已改变，请先刷新选股对照")
                 report.market = study
                 report.generated = cn_now()
-                store_report(worker.directory, report, report.generated)
+                publish(worker, report, report.generated)
                 return study
             except HTTPException:
                 raise
@@ -139,7 +172,7 @@ def create_router(cloud: bool = False):
                 raise HTTPException(409, "请等待本地计算完成")
             try:
                 now = cn_now()
-                current = load_report(worker.directory, now)
+                current = current_report(worker, now)
                 if not current:
                     raise HTTPException(422, "请先完成本地扫描")
                 report = Report.model_validate(current["report"])
@@ -150,7 +183,7 @@ def create_router(cloud: bool = False):
                 ):
                     report.market = None
                 report.generated = cn_now()
-                store_report(worker.directory, report, report.generated)
+                publish(worker, report, report.generated)
                 return report.selection
             except HTTPException:
                 raise
@@ -175,13 +208,13 @@ def create_router(cloud: bool = False):
                 raise HTTPException(409, "请等待本地计算完成")
             try:
                 now = cn_now()
-                current = load_report(worker.directory, now)
+                current = current_report(worker, now)
                 if not current:
                     raise HTTPException(422, "请先完成本地扫描")
                 report = Report.model_validate(current["report"])
                 report.comparison = compute(worker.directory, report.as_of, now)
                 report.generated = cn_now()
-                store_report(worker.directory, report, report.generated)
+                publish(worker, report, report.generated)
                 return report.comparison
             except HTTPException:
                 raise
@@ -201,8 +234,10 @@ def create_router(cloud: bool = False):
                 raise HTTPException(409, "当前正在计算")
             try:
                 report = scan(worker.directory, cn_now())
-                store_report(worker.directory, report, cn_now())
-                return load_report(worker.directory, cn_now())["report"]
+                publish(worker, report, cn_now())
+                return current_report(worker, cn_now())["report"]
+            except HTTPException:
+                raise
             except ValidationError:
                 raise HTTPException(422, "数据格式或指标异常，请检查日线") from None
             except ValueError as exc:
@@ -238,12 +273,21 @@ def create_router(cloud: bool = False):
             except ValidationError:
                 raise HTTPException(422, "摘要内容不符合本版规范") from None
             try:
-                with write_lock:
-                    changed = store_report(service(request).directory, report, cn_now())
+                worker = service(request)
+                if worker.store:
+                    from starlette.concurrency import run_in_threadpool
+
+                    changed = await run_in_threadpool(worker.store.publish, report, cn_now())
+                else:
+                    with write_lock:
+                        changed = store_report(service(request).directory, report, cn_now())
             except ValueError:
                 raise HTTPException(409, "日期无效或文件版本冲突，已保留原有摘要") from None
             return {"updated": changed}
 
+    from .runs import routes
+
+    router.include_router(routes(cloud))
     return router
 
 

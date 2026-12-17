@@ -1366,7 +1366,12 @@ class StrategyBacktestService:
         try:
             # 保存状态是结果的一部分；写入失败时不会宣称记录已经落盘。
             result.evidence["persistence"] = {"status": "saved"}
-            save_evidence(data_dir, result.evidence)
+            import os
+            if "TSP_CLOUD_URL" in os.environ or os.getenv("TSP_SHARED") == "1":
+                from app.custom.portfolio_risk.client import transfer_run
+                transfer_run(data_dir, result.run_id, result)
+            else:
+                save_evidence(data_dir, result.evidence)
         except (OSError, ValueError):
             result.evidence["persistence"] = {"status": "error", "error": "版本记录未能保存，请导出本次报告"}
         result.elapsed_ms = round((time.perf_counter() - started) * 1000, 1)

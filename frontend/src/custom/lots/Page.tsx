@@ -1,3 +1,4 @@
+import { lotRequestKeys } from '@/lib/api'
 import { stockNameFor, stockLabel } from '@/lib/stockNames'
 import { useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -55,7 +56,7 @@ export function Lots() {
   const [previewSymbol, setPreviewSymbol] = useState<string | null>(null)
   const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const lotsQuery = useQuery({ queryKey: QK.lots, queryFn: api.lotsList })
+  const lotsQuery = useQuery({ queryKey: QK.lots, queryFn: api.lotsList, refetchInterval: 15000 })
   const lots = lotsQuery.data?.lots ?? []
 
   const allSymbols = useMemo(() => Array.from(new Set(lots.map(l => l.symbol))), [lots])
@@ -95,7 +96,7 @@ export function Lots() {
   }, [dailyQuery.data])
 
   const del = useMutation({
-    mutationFn: api.lotDelete,
+    mutationFn: (id: string) => api.lotDelete(id, lots.find(l => l.id === id)?.version),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: QK.lots })
       qc.invalidateQueries({ queryKey: QK.monitorRules })
@@ -258,6 +259,7 @@ export function Lots() {
 
 function LotDialog({ lot, onClose }: { lot: Lot; onClose: () => void }) {
   const qc = useQueryClient()
+  const [requestKey] = useState(lotRequestKeys)
   const [draft, setDraft] = useState<Lot>(() => ({ ...lot }))
   const [symbolQuery, setSymbolQuery] = useState('')
   const [searchFocused, setSearchFocused] = useState(false)
@@ -296,7 +298,7 @@ function LotDialog({ lot, onClose }: { lot: Lot; onClose: () => void }) {
     setError('')
   }
   const save = useMutation({
-    mutationFn: (vals: Partial<Lot>) => api.lotSave({ ...draft, ...vals }),
+    mutationFn: (vals: Partial<Lot>) => api.lotSave({ ...draft, ...vals }, requestKey({ ...draft, ...vals })),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: QK.lots })
       qc.invalidateQueries({ queryKey: QK.monitorRules })

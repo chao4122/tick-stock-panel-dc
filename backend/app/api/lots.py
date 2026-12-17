@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import secrets
 import threading
 import time
@@ -20,6 +21,13 @@ router = APIRouter(prefix="/api/lots", tags=["lots"])
 
 # 批次 + 派生规则 + 引擎重载的跨请求互斥; 规则全部校验通过才落盘, 避免半成品 (镜像 watchlist 服务层)。
 _write_lock = threading.Lock()
+
+
+def _shared(request: Request):
+    client = getattr(request.app.state, "shared_portfolio", None)
+    if client is None and ("TSP_CLOUD_URL" in os.environ or os.getenv("TSP_SHARED") == "1"):
+        raise HTTPException(503, "云端持仓服务未就绪，已暂停本地读写")
+    return client
 
 
 def _data_dir(request: Request) -> Path:
@@ -98,6 +106,8 @@ def sync_lot(request: Request, lot: dict) -> None:
 
 @router.get("")
 def list_lots(request: Request):
+    if shared := _shared(request):
+        return shared.call("/api/lots")
     return {"lots": lots_domain.load_all(_data_dir(request))}
 
 
@@ -105,6 +115,9 @@ def list_lots(request: Request):
 def upsert_lot(lot_in: LotModel, request: Request):
     """新建/更新一个批次。id 缺省时服务端生成 (紧凑, 保证 {id}_p/_d 规则 id ≤ 40 字符)。"""
     lot = lot_in.model_dump()
+    if shared := _shared(request):
+        lot["id"] = lot.get("id") or ""
+        return shared.save(request, lot)
     if not lot.get("id"):
         lot["id"] = f"lot_{int(time.time() * 1000):x}_{secrets.token_hex(2)}"
     try:
@@ -120,6 +133,8 @@ def upsert_lot(lot_in: LotModel, request: Request):
 def delete_lot(lot_id: str, request: Request):
     if not monitor_rules.ID_RE.match(lot_id):
         raise HTTPException(status_code=400, detail="批次 id 非法")
+    if shared := _shared(request):
+        return shared.save(request, lot_id=lot_id)
     data_dir = _data_dir(request)
     with _write_lock:
         deleted = lots_domain.delete_one(data_dir, lot_id)

@@ -67,7 +67,8 @@ def step(previous, row):
 
 
 class Monitor:
-    def __init__(self, directory: Path, feed, mode: str, notify=None):
+    def __init__(self, directory: Path, feed, mode: str, notify=None, *, store=None):
+        self.store = store
         self.directory = directory
         self.path = directory / "user_data" / "portfolio_risk" / "events.json"
         self.feed = feed
@@ -80,7 +81,7 @@ class Monitor:
         self.rows = []
         self.at = None
         self.failure = ""
-        self.book = read(self.path, {"states": {}, "events": []})
+        self.book = store.book() if store else read(self.path, {"states": {}, "events": []})
         for event in self.book["events"]:
             if event.get("delivery") == "待发送":
                 event["delivery"] = "投递结果未知"
@@ -103,13 +104,13 @@ class Monitor:
                 except Exception:  # noqa: BLE001 -- worker must survive malformed inputs
                     logger.warning("持仓风险服务检查失败，暂停展示旧结论")
                     with self.lock:
-                        self.failure = "风险检查失败，请核对本地数据及写入权限"
+                        self.failure = "风险检查失败，请核对数据服务及写入权限"
                 self.wake.wait(30)
         finally:
             self.feed.close()
 
     def tick(self, now):
-        positions = lots.load_all(self.directory)
+        positions = self.store.positions() if self.store else lots.load_all(self.directory)
         symbols = sorted({p["symbol"] for p in positions if SYMBOL.fullmatch(p["symbol"])})
         try:
             markets = self.feed.read(symbols, now) if symbols else {}
@@ -127,6 +128,8 @@ class Monitor:
                     p.get("target_pct"),
                 )
             )
+            if self.store:
+                key = f"{p['id']}:{p['risk_revision']}"
             market = markets.get(
                 p["symbol"], Market([], "offline", issue="未获取有效行情，请核对数据源和代码")
             )
@@ -149,12 +152,18 @@ class Monitor:
                         "delivery": "待发送" if self.send else "仅站内",
                     }
                 )
-        if positions != lots.load_all(self.directory):
+        if not self.store and positions != lots.load_all(self.directory):
             self.wake.set()
             return
         book = {"states": states, "events": (events + self.book["events"])[:80]}
         if book != self.book:
-            save(self.path, book)
+            if self.store:
+                keys = self.store.transition(positions, states, events, now)
+                if keys is None:
+                    self.wake.set()
+                    return
+            else:
+                save(self.path, book)
         with self.lock:
             self.book = book
             self.at, self.failure = now, ""
@@ -169,12 +178,15 @@ class Monitor:
             with self.lock:
                 for event in events:
                     event["delivery"] = "已投递" if ok else "投递失败"
-                save(self.path, book)
+                if self.store:
+                    self.store.delivered(keys, "已投递" if ok else "投递失败")
+                else:
+                    save(self.path, book)
 
     def snapshot(self, now):
         from copy import deepcopy
 
-        positions = lots.load_all(self.directory)
+        positions = self.store.positions() if self.store else lots.load_all(self.directory)
         with self.lock:
             missing = self.failure
             if not missing and (not self.at or (now - self.at).total_seconds() > 90):
@@ -187,6 +199,8 @@ class Monitor:
                 self.wake.set()
             rows = []
             for row in self.rows:
+                if missing:
+                    break
                 if (
                     row["phase"] == "live"
                     and row["state"] != "missing"

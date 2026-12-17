@@ -1240,7 +1240,23 @@ export interface MonitorRule {
 }
 
 // 批次登记 (薄批次, 页面名"持仓提醒") — 只作监控规则生成的载体, 不做任何会计
+// Reuse the same key for a manual retry after an ambiguous upload timeout.
+export function lotRequestKeys() {
+  let previous = ''
+  let key = ''
+  return (payload: unknown) => {
+    const signature = JSON.stringify(payload)
+    if (!key || signature !== previous) {
+      previous = signature
+      key = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('')
+    }
+    return key
+  }
+}
+
 export interface Lot {
+  version?: number
+  risk_revision?: number
   id: string
   symbol: string
   qty: number
@@ -5302,16 +5318,19 @@ export const api = {
 
   // ===== Lots (批次登记, 页面名"持仓提醒"; 保存/删除自动同步监控规则) =====
   lotsList: () =>
-    request<{ lots: Lot[] }>('/api/lots'),
+    request<{ lots: Lot[] }>('/api/lots', { cache: 'no-store' }),
 
-  lotSave: (lot: Lot) =>
+  lotSave: (lot: Lot, key = lotRequestKeys()(lot)) =>
     request<{ ok: boolean; lot: Lot }>('/api/lots', {
+      headers: { 'Idempotency-Key': key, 'X-Lot-Version': String(lot.version ?? '') },
       method: 'POST',
-      body: JSON.stringify(lot),
+      body: JSON.stringify({ ...lot, version: undefined, risk_revision: undefined, created_at: undefined }),
     }),
 
-  lotDelete: (id: string) =>
-    request<{ ok: boolean }>(`/api/lots/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  lotDelete: (id: string, version?: number, key = lotRequestKeys()(id)) =>
+    request<{ ok: boolean }>(`/api/lots/${encodeURIComponent(id)}`, {
+      method: 'DELETE', headers: { 'Idempotency-Key': key, 'X-Lot-Version': String(version ?? '') },
+    }),
 
   // ===== Paper (虚拟账户/模拟盘: 虚拟资金 + 真实行情价格模拟撮合, 多账户) =====
   paperAccounts: () =>

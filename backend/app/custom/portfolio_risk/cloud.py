@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api import auth as auth_api
@@ -34,12 +34,12 @@ class Holding(BaseModel):
     buy_date: date
     stop_pct: float = Field(gt=0, lt=100)
     target_pct: float = Field(default=0, ge=0, le=10000)
-    remind_date: None = None
+    remind_date: date | None = None
     lead_days: int = 1
 
 
 def market_feed():
-    mode = os.getenv("TSP_RISK_PROVIDER", "fuyao").strip().lower()
+    mode = os.getenv("TSP_RISK_PROVIDER", "public").strip().lower()
     key = os.getenv("FUYAO_API_KEY", "").strip()
     if mode == "auto":
         mode = "fuyao" if key else "public"
@@ -57,7 +57,13 @@ async def lifespan(app):
     auth.bootstrap_from_env()
     if not auth.is_configured():
         raise RuntimeError("轻量服务需预先配置 AUTH_PASSWORD")
-    worker = Monitor(settings.data_dir, market_feed(), "cloud")
+    from .shared import SharedStore
+
+    backend = os.environ.get("TSP_PORTFOLIO_STORAGE", "mysql")
+    if backend not in ("mysql", "legacy"):
+        raise RuntimeError("无效的持仓存储配置")
+    store = SharedStore() if backend == "mysql" else None
+    worker = Monitor(settings.data_dir, market_feed(), "cloud", store=store)
     app.state.portfolio_risk = worker
     worker.start()
     try:
@@ -76,7 +82,17 @@ static = Path(settings.static_dir)
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "mode": "portfolio"}
+    store = app.state.portfolio_risk.store
+    if store:
+        store.positions()
+    return {"status": "ok", "mode": "portfolio", "storage": "mysql" if store else "legacy"}
+
+
+@app.get("/api/lots")
+def get_lots(request: Request, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    worker = request.app.state.portfolio_risk
+    return {"lots": worker.store.positions() if worker.store else lots.load_all(worker.directory)}
 
 
 @app.get("/")
@@ -100,6 +116,10 @@ def save_position(holding: Holding, request: Request):
     if holding.buy_date > cn_today():
         raise HTTPException(422, "买入日期不能晚于今天")
     p = holding.model_dump(mode="json")
+    if worker.store:
+        result = worker.store.mutate(p, request)
+        worker.wake.set()
+        return {"ok": True, "lot": result}
     with lock:
         existing = {x["id"]: x for x in lots.load_all(worker.directory)}
         if p["id"] and p["id"] not in existing:
@@ -118,6 +138,10 @@ def save_position(holding: Holding, request: Request):
 @app.delete("/api/lots/{lot_id}")
 def remove_position(lot_id: str, request: Request):
     worker = request.app.state.portfolio_risk
+    if worker.store:
+        worker.store.mutate({"id": lot_id}, request, delete=True)
+        worker.wake.set()
+        return {"ok": True}
     with lock:
         if lot_id not in {x["id"] for x in lots.load_all(worker.directory)}:
             raise HTTPException(404, "持仓已变更，请刷新")

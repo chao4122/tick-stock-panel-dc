@@ -23,7 +23,12 @@ https://{$TSP_PUBLIC_IP} {
 		Referrer-Policy no-referrer
 		-Server
 	}
-	request_body {
+	@runs path /api/custom/portfolio-risk/runs
+	@other not path /api/custom/portfolio-risk/runs
+	request_body @runs {
+		max_size 12MiB
+	}
+	request_body @other {
 		max_size 64KB
 	}
 	reverse_proxy risk:3018 {

@@ -100,7 +100,10 @@ def report_path(root):
 
 
 def load_report(root, now):
-    raw = read(report_path(root), None)
+    return present_report(read(report_path(root), None), now)
+
+
+def present_report(raw, now):
     if not raw:
         return None
     report = Report.model_validate(raw)
@@ -115,10 +118,16 @@ def load_report(root, now):
 
 
 def store_report(root, report, now):
+    if not accept_report(report, now, read(report_path(root), None)):
+        return False
+    save(report_path(root), report.model_dump(mode="json"))
+    return True
+
+
+def accept_report(report, now, old):
     if report.generated > now + timedelta(minutes=2):
         raise ValueError("不能导入未来生成的结果")
     data = report.model_dump(mode="json")
-    old = read(report_path(root), None)
     if old:
         prior = Report.model_validate(old)
         if prior.model_dump(mode="json") == data:
@@ -141,15 +150,14 @@ def store_report(root, report, now):
             return False
         if report.as_of < prior.as_of or report.generated <= prior.generated:
             raise ValueError("已保留更新结果，同版本冲突或旧文件无法覆盖")
-    save(report_path(root), data)
     return True
 
 
-def attach_baseline(root, run_id, now):
+def attach_baseline(root, run_id, now, remote=None):
     """Include only reviewed baseline fields in the transferable summary."""
     from app.backtest.evidence import load_evidence
 
-    data = read(report_path(root), None)
+    data = (remote.load() or {}).get("report") if remote else read(report_path(root), None)
     if not data:
         raise ValueError("请先完成本地扫描")
     report = Report.model_validate(data)
@@ -189,7 +197,10 @@ def attach_baseline(root, run_id, now):
         ),
     )
     report.generated = now
-    store_report(root, report, now)
+    if remote:
+        remote.publish(report)
+    else:
+        store_report(root, report, now)
     return report.baseline
 
 

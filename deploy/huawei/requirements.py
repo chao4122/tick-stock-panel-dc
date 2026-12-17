@@ -10,6 +10,7 @@ if len(locked) != len(packages):
 
 # The image uses the four local packages' sources directly, with no optional extras.
 pending = [
+    "cryptography",
     "fastapi",
     "uvicorn",
     "pydantic-settings",
@@ -31,10 +32,13 @@ while pending:
         marker = dep.get("marker", "")
         if marker == "sys_platform == 'win32'":
             continue
-        if marker not in ("", "python_full_version < '3.13'"):
+        if marker not in ("", "python_full_version < '3.13'", "implementation_name != 'PyPy'", "platform_python_implementation != 'PyPy'"):
             raise ValueError(f"Review Linux 3.12 dependency marker for {name}: {marker}")
         pending.append(dep["name"])
     if "editable" in package["source"]:
         continue
     hashes = " ".join("--hash=" + wheel["hash"] for wheel in package["wheels"])
     print(f"{name}=={package['version']} {hashes}")
+
+# Cloud-only driver. cryptography supports MySQL 8 authentication.
+print("pymysql==1.1.2 --hash=sha256:e6b1d89711dd51f8f74b1631fe08f039e7d76cf67a42a323d3178f0f25762ed9")

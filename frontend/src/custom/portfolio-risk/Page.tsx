@@ -1,3 +1,4 @@
+import { lotRequestKeys } from '@/lib/api'
 import { stockNameFor, stockLabel } from '@/lib/stockNames'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -55,6 +56,11 @@ function HoldingCard({ row, edit }: { row: Row; edit?: () => void }) {
           )}
         </div>
       </div>
+      <small className="pr-facts">
+        <span>成本 {fmt(lot.cost_price, 4).replace(/(\.\d{2})0{1,2}$/, '$1')}</span>
+        <span>{lot.qty} 股</span>
+        <span>买入 {lot.buy_date || '未登记'}</span>
+      </small>
       <div className="pr-metrics">
         <div>
           最新价<b>{fmt(row.price)}</b>
@@ -140,6 +146,7 @@ function Walkthrough({ close }: { close: () => void }) {
 }
 
 function Editor({ lot, done }: { lot: Lot | null; done: (changed?: boolean) => void }) {
+  const [requestKey] = useState(lotRequestKeys)
   const dialog = useRef<HTMLDialogElement>(null)
   const [removing, setRemoving] = useState(false)
   const [stockText, setStockText] = useState(() => {
@@ -150,8 +157,8 @@ function Editor({ lot, done }: { lot: Lot | null; done: (changed?: boolean) => v
   const result = useMemo(() => stockDirectory.match(stockText, lot?.symbol), [stockText, lot?.symbol])
   const save = useMutation({
     mutationFn: async (body: Lot | null) => {
-      if (body) await api.lotSave(body)
-      else if (lot) await api.lotDelete(lot.id)
+      if (body) await api.lotSave(body, requestKey(body))
+      else if (lot) await api.lotDelete(lot.id, lot.version, requestKey(null))
     },
     onSuccess: () => done(true),
   })
@@ -166,6 +173,7 @@ function Editor({ lot, done }: { lot: Lot | null; done: (changed?: boolean) => v
     const f = new FormData(e.currentTarget)
     save.mutate({
       id: lot?.id || '',
+      version: lot?.version,
       symbol: result.stock.symbol,
       cost_price: Number(f.get('cost')),
       qty: Number(f.get('qty')),
@@ -348,6 +356,30 @@ function Baseline({ report, local, refresh }: { report: Report; local: boolean; 
   )
 }
 
+function CloudHistory() {
+  const history = useQuery({
+    queryKey: [...QK.portfolioRisk, 'shared-runs'], queryFn: riskApi.history,
+    refetchInterval: 15000, retry: false, networkMode: 'always',
+  })
+  return (
+    <section className="pr-card">
+      <h2>云端回测记录</h2>
+      <p>最近 30 次策略回测 · 多设备共享</p>
+      {history.isError ? <p role="alert">回测记录读取失败，请稍后刷新</p>
+        : history.isLoading ? <p>正在读取…</p> : !history.data?.runs.length ? <p>暂无已上传的回测</p>
+        : history.data.runs.map(run => (
+          <div key={run.run_id} className="pr-event">
+            <strong style={{ overflowWrap: 'anywhere' }}>{run.strategy_id}</strong>
+            <p>收益 {pct(run.summary.total_return == null ? null : run.summary.total_return * 100)}
+             　回撤 {pct(run.summary.max_drawdown == null ? null : run.summary.max_drawdown * 100)}
+             　成交 {run.summary.n_trades ?? '—'} 笔</p>
+            <small>{clock(run.created_at)} · {run.run_id}</small>
+          </div>
+        ))}
+    </section>
+  )
+}
+
 function Research({ data, refresh }: { data: Overview; refresh: () => void }) {
   const { research, mode } = data
   const input = useRef<HTMLInputElement>(null)
@@ -444,7 +476,7 @@ function Research({ data, refresh }: { data: Overview; refresh: () => void }) {
                 </small>
               </div>
             ))}
-            {mode === 'local' && (
+            {mode === 'local' && data.storage !== 'mysql' && (
               <button className="pr-ghost" onClick={() => download(r)}>
                 <Download size={16} /> 导出到手机
               </button>
@@ -581,7 +613,7 @@ export default function Page({ standalone = false }: { standalone?: boolean }) {
             </span>
             <div>
               <h1>持仓风控</h1>
-              <small>TSP · {local ? '本地研究' : '云端监控'}</small>
+              <small>TSP · {data.storage === 'mysql' ? '云端共享 · 1.4' : local ? '本地研究' : '云端监控'}</small>
             </div>
           </div>
           <div className="pr-inline">
@@ -724,8 +756,9 @@ export default function Page({ standalone = false }: { standalone?: boolean }) {
           </section>
         )}
         {tab === 2 && <Research data={data} refresh={reload} />}
+          {tab === 2 && data.storage === 'mysql' && <CloudHistory />}
         <footer>
-          仅供个人复核 · 不自动交易{local ? ' · 研究数据保存在本机' : ' · 使用原始日线，除权后请重新核对'}
+          仅供个人复核 · 不自动交易{data.storage === 'mysql' ? ' · 持仓和研究摘要存储在云端' : local ? ' · 研究数据保存在本机' : ' · 使用原始日线，除权后请重新核对'}
         </footer>
       </main>
       {editing !== undefined && (

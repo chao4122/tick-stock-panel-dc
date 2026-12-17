@@ -394,6 +394,9 @@ def save_evidence(data_dir: Path, evidence: dict) -> None:
 
 def load_evidence(data_dir: Path, run_id: str) -> dict:
     path = _manifest_path(data_dir, run_id)
+    if "TSP_CLOUD_URL" in os.environ or os.getenv("TSP_SHARED") == "1":
+        from app.custom.portfolio_risk.client import transfer_run
+        return transfer_run(data_dir, run_id)
     if path.stat().st_size > _MAX_MANIFEST_BYTES:
         raise ValueError("回测版本记录超过大小限制")
     value = json.loads(path.read_text(encoding="utf-8"))

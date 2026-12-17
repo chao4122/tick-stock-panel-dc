@@ -328,6 +328,8 @@ def test_desktop_routes(tmp_path, monkeypatch):
 
 
 def test_cloud_auth_lots_and_upload(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSP_PORTFOLIO_STORAGE", "legacy")
+    monkeypatch.setenv("TSP_RISK_PROVIDER", "fuyao")
     monkeypatch.delenv("TSP_RISK_NOTIFY", raising=False)
     monkeypatch.delenv("FUYAO_API_KEY", raising=False)
     monkeypatch.setattr(settings, "data_dir", tmp_path)

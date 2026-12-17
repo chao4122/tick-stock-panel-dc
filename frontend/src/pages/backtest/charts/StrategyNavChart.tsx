@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createChart, AreaSeries, BaselineSeries, LineSeries, ColorType, CrosshairMode, LineStyle, LineType,
   type AutoscaleInfo, type IChartApi, type ISeriesApi, type SeriesType, type Time, type MouseEventParams } from 'lightweight-charts'
 import type { StrategyBacktestResult } from '@/lib/api'
-import { useChartTheme } from '@/lib/theme'
+import { useChartTheme, type ChartTheme } from '@/lib/theme'
 import { timeKey } from '@/lib/lightweight-model'
 
 /**
@@ -14,9 +14,8 @@ import { timeKey } from '@/lib/lightweight-model'
  * 惯用法 (视口保持/主题增量更新/清理) 沿用 FinancialPlot 的成熟模式。
  */
 
-interface Props {
-  result: StrategyBacktestResult
-}
+type PlotData = Pick<StrategyBacktestResult, 'run_id' | 'equity_curve' | 'drawdown_curve'>
+  & Partial<Pick<StrategyBacktestResult, 'benchmark_curve' | 'stats'>>
 
 const NAV_COLOR = '#3b82f6'
 const BENCHMARK_COLOR = '#64748b'
@@ -30,8 +29,16 @@ const axisMoneyFmt = (v: number) => {
   return moneyFmt.format(v)
 }
 
-export function StrategyNavChart({ result }: Props) {
-  const ct = useChartTheme()
+export function StrategyNavChart({ result }: { result: StrategyBacktestResult }) {
+  const theme = useChartTheme()
+  return <StrategyNavPlot result={result} theme={theme} />
+}
+
+export function StrategyNavPlot({ result, theme: ct, compact = false }: {
+  result: PlotData
+  theme: ChartTheme
+  compact?: boolean
+}) {
   // 图例点选显隐 (策略净值/回撤常显)。隐藏即从窗格移除, 窗格拓扑随之重建。
   const [hidden, setHidden] = useState<Set<string>>(new Set())
   const [hover, setHover] = useState<number | null>(null)
@@ -49,28 +56,34 @@ export function StrategyNavChart({ result }: Props) {
 
   // 行数据: 同一时间轴对齐净值/基准/仓位/回撤 (基准缺失日插 whitespace 保持缺口)
   const rows = useMemo(() => {
-    if (result.equity_curve.length < 2) return []
+    if (!compact && result.equity_curve.length < 2) return []
     const benchmarkByDate = new Map((result.benchmark_curve ?? []).map(r => [r.date.slice(0, 10), r.close ?? r.value]))
     const ddByDate = new Map(result.drawdown_curve.map(r => [r.date.slice(0, 10), r.value * 100]))
-    return result.equity_curve.map(r => {
-      const date = r.date.slice(0, 10)
-      const position = r.exposure != null ? r.exposure * 100
-        : r.cash != null && r.value > 0 ? Math.max(0, Math.min(100, (1 - r.cash / r.value) * 100))
+    const equityByDate = new Map(result.equity_curve.map(r => [r.date.slice(0, 10), r]))
+    const dates = compact
+      ? [...new Set([...equityByDate.keys(), ...ddByDate.keys()])].sort()
+      : [...equityByDate.keys()]
+    return dates.map(date => {
+      const r = equityByDate.get(date)
+      const position = r?.exposure != null ? r.exposure * 100
+        : r?.cash != null && r.value > 0 ? Math.max(0, Math.min(100, (1 - r.cash / r.value) * 100))
           : null
       return {
         date,
-        nav: r.value,
+        nav: r?.value ?? null,
         benchmark: benchmarkByDate.get(date) ?? null,
         position,
         drawdown: ddByDate.get(date) ?? null,
       }
     })
-  }, [result.equity_curve, result.drawdown_curve, result.benchmark_curve, result.run_id])
+  }, [result.equity_curve, result.drawdown_curve, result.benchmark_curve, result.run_id, compact])
 
   const hasPosition = rows.some(r => r.position != null)
   const hasBenchmark = rows.some(r => r.benchmark != null)
-  const showPosition = hasPosition && !hidden.has('仓位')
-  const showBenchmark = hasBenchmark && !hidden.has('同期上证指数')
+  const hasNav = rows.some(r => r.nav != null)
+  const hasDrawdown = rows.some(r => r.drawdown != null)
+  const showPosition = !compact && hasPosition && !hidden.has('仓位')
+  const showBenchmark = !compact && hasBenchmark && !hidden.has('同期上证指数')
   const rowsRef = useRef(rows)
   rowsRef.current = rows
   const hasData = rows.length > 0
@@ -80,6 +93,7 @@ export function StrategyNavChart({ result }: Props) {
     const theme = ct
     const chart = createChart(hostRef.current, {
       autoSize: true,
+      ...(compact ? { handleScroll: { vertTouchDrag: false } } : {}),
       layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: theme.text,
         fontFamily: 'JetBrains Mono, monospace', fontSize: 10, attributionLogo: false,
         panes: { separatorColor: theme.border, separatorHoverColor: theme.crosshair, enableResize: true } },
@@ -109,7 +123,7 @@ export function StrategyNavChart({ result }: Props) {
     }
     // 空状态会移除宿主节点, 数据恢复后必须给新节点重新挂载图表。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasData])
+  }, [hasData, compact])
 
   // 主题变化: 增量 applyOptions, 不重建实例/序列
   useEffect(() => {
@@ -136,16 +150,18 @@ export function StrategyNavChart({ result }: Props) {
     // 仓位与净值共用主图区, 各自保留资金与百分比刻度; 回撤紧接其下。
     // 全量模式净值从 1.0 起算 (无资金上限单位净值), 保留小数避免坐标/读数全四舍五入成整数 "1"。
     const isUnitNav = result.stats?.mode === 'full'
-    const nav = chart.addSeries(AreaSeries, {
-      lineColor: NAV_COLOR, lineWidth: 1, topColor: 'rgba(59,130,246,0.14)', bottomColor: 'rgba(59,130,246,0.01)',
-      priceFormat: {
-        type: 'custom',
-        formatter: isUnitNav ? (v: number) => v.toFixed(2) : axisMoneyFmt,
-        minMove: isUnitNav ? 0.001 : 0.01,
-      },
-    }, 0)
-    nav.setData(rows.map(r => ({ time: r.date as Time, value: r.nav })))
-    seriesRef.current.push(nav)
+    if (hasNav) {
+      const nav = chart.addSeries(AreaSeries, {
+        lineColor: NAV_COLOR, lineWidth: 1, topColor: 'rgba(59,130,246,0.14)', bottomColor: 'rgba(59,130,246,0.01)',
+        priceFormat: {
+          type: 'custom',
+          formatter: isUnitNav ? (v: number) => v.toFixed(2) : axisMoneyFmt,
+          minMove: isUnitNav ? 0.001 : 0.01,
+        },
+      }, 0)
+      nav.setData(rows.map(r => r.nav == null ? { time: r.date as Time } : { time: r.date as Time, value: r.nav }))
+      seriesRef.current.push(nav)
+    }
 
     if (showBenchmark) {
       const benchmark = chart.addSeries(LineSeries, {
@@ -181,47 +197,70 @@ export function StrategyNavChart({ result }: Props) {
     }
 
     // 回撤用 BaselineSeries 锚 0: 0 → 回撤线之间填充, 深度一眼可读
-    const drawdown = chart.addSeries(BaselineSeries, {
-      baseValue: { type: 'price', price: 0 },
-      // 基准填充不参与自动缩放, 局部负回撤区间也须保留 0% 参照。
-      autoscaleInfoProvider: (getRange: () => AutoscaleInfo | null) => {
-        const info = getRange()
-        if (!info?.priceRange) return info
-        const minValue = Math.min(info.priceRange.minValue, 0)
-        const maxValue = Math.max(info.priceRange.maxValue, 0)
-        return {
-          ...info,
-          priceRange: {
-            // 全程无回撤时仍让 0% 贴上沿, 避免图形库把退化范围对称展开。
-            minValue: minValue === 0 && maxValue === 0 ? -1 : minValue,
-            maxValue,
-          },
-        }
-      },
-      topLineColor: 'rgba(240,68,56,0.25)', topFillColor1: 'rgba(240,68,56,0.02)', topFillColor2: 'rgba(240,68,56,0.02)',
-      bottomLineColor: DRAWDOWN_COLOR, bottomFillColor1: 'rgba(240,68,56,0.05)', bottomFillColor2: 'rgba(240,68,56,0.24)',
-      lineWidth: 1,
-      priceFormat: { type: 'custom', formatter: (v: number) => `${v.toFixed(1)}%`, minMove: 0.01 },
-    }, 1)
-    drawdown.setData(rows.filter(r => r.drawdown != null).map(r => ({ time: r.date as Time, value: r.drawdown! })))
-    seriesRef.current.push(drawdown)
-    chart.priceScale('right', 1).applyOptions({ entireTextOnly: true, scaleMargins: { top: 0, bottom: MAIN_PRICE_MARGINS.bottom } })
+    if (!compact || hasDrawdown) {
+      const pane = hasNav ? 1 : 0
+      const drawdown = chart.addSeries(BaselineSeries, {
+        baseValue: { type: 'price', price: 0 },
+        // 基准填充不参与自动缩放, 局部负回撤区间也须保留 0% 参照。
+        autoscaleInfoProvider: (getRange: () => AutoscaleInfo | null) => {
+          const info = getRange()
+          if (!info?.priceRange) return info
+          const minValue = Math.min(info.priceRange.minValue, 0)
+          const maxValue = Math.max(info.priceRange.maxValue, 0)
+          return {
+            ...info,
+            priceRange: {
+              // 全程无回撤时仍让 0% 贴上沿, 避免图形库把退化范围对称展开。
+              minValue: minValue === 0 && maxValue === 0 ? -1 : minValue,
+              maxValue,
+            },
+          }
+        },
+        topLineColor: 'rgba(240,68,56,0.25)', topFillColor1: 'rgba(240,68,56,0.02)', topFillColor2: 'rgba(240,68,56,0.02)',
+        bottomLineColor: DRAWDOWN_COLOR, bottomFillColor1: 'rgba(240,68,56,0.05)', bottomFillColor2: 'rgba(240,68,56,0.24)',
+        lineWidth: 1,
+        priceFormat: { type: 'custom', formatter: (v: number) => `${v.toFixed(1)}%`, minMove: 0.01 },
+      }, pane)
+      drawdown.setData(rows.filter(r => r.drawdown != null).map(r => ({ time: r.date as Time, value: r.drawdown! })))
+      seriesRef.current.push(drawdown)
+      chart.priceScale('right', pane).applyOptions({ entireTextOnly: true, scaleMargins: { top: 0, bottom: MAIN_PRICE_MARGINS.bottom } })
+    }
 
     // 窗格高度配比: 主图为主, 回撤为辅
     const panes = chart.panes()
-    panes[0]?.setStretchFactor(0.7)
-    panes[1]?.setStretchFactor(0.3)
+    if (panes.length > 1) {
+      panes[0].setStretchFactor(0.7)
+      panes[1].setStretchFactor(0.3)
+    }
 
     if (view) chart.timeScale().setVisibleLogicalRange(view)
     else chart.timeScale().fitContent()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, showPosition, showBenchmark, result.run_id])
+  }, [rows, showPosition, showBenchmark, result.run_id, compact, hasNav, hasDrawdown])
 
   const hoverRow = hover != null && rows[hover] ? rows[hover] : null
   const isUnitNav = result.stats?.mode === 'full'
 
   if (rows.length === 0) {
-    return <div className="flex h-[340px] items-center justify-center text-xs text-muted">净值数据不足，无法绘制曲线</div>
+    return compact
+      ? <p>此回测未保存曲线数据。</p>
+      : <div className="flex h-[340px] items-center justify-center text-xs text-muted">净值数据不足，无法绘制曲线</div>
+  }
+
+  if (compact) {
+    const point = hoverRow ?? rows[rows.length - 1]
+    return (
+      <div>
+        <div className="pr-run-legend">
+          <time dateTime={point.date}>{point.date}</time>
+          {hasNav && <span className="pr-run-nav-value">策略净值 {point.nav == null ? '—' : isUnitNav ? point.nav.toFixed(3) : moneyFmt.format(point.nav)}</span>}
+          {hasDrawdown && <span className="pr-run-dd-value">回撤 {point.drawdown == null ? '—' : point.drawdown.toFixed(2) + '%'}</span>}
+        </div>
+        <div ref={hostRef} className="pr-run-canvas" aria-label="回测曲线" />
+        {!hasNav && <small>此回测未保存净值曲线。</small>}
+        {!hasDrawdown && <small>此回测未保存回撤曲线。</small>}
+      </div>
+    )
   }
 
   return (
@@ -254,7 +293,7 @@ export function StrategyNavChart({ result }: Props) {
           {hoverRow ? <>
             <span>{hoverRow.date}</span>
             <span className="text-[#3b82f6]">
-              {isUnitNav ? hoverRow.nav.toFixed(3) : moneyFmt.format(hoverRow.nav)}
+              {hoverRow.nav == null ? '—' : isUnitNav ? hoverRow.nav.toFixed(3) : moneyFmt.format(hoverRow.nav)}
             </span>
             {showBenchmark && hoverRow.benchmark != null && <span className="text-[#94a3b8]">{hoverRow.benchmark.toFixed(2)}点</span>}
             {showPosition && hoverRow.position != null && <span className="text-[#f59e0b]">{hoverRow.position.toFixed(0)}%</span>}

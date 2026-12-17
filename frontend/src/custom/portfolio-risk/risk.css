@@ -355,6 +355,113 @@
   text-align: left;
 }
 
+
+.pr-wrap .pr-run-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 13px 7px;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  text-align: left;
+}
+.pr-run-link svg {
+  flex: none;
+  color: var(--teal);
+}
+.pr-run-score {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  margin: 3px 0;
+  font-size: 13px;
+}
+.pr-wrap .pr-run-dialog {
+  width: min(740px, 96%);
+  max-height: 94dvh;
+  padding: 0;
+  background: #f3f6f6;
+  overscroll-behavior: contain;
+}
+.pr-run-head {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  padding: max(8px, env(safe-area-inset-top)) 16px 8px;
+  border-bottom: 1px solid var(--line);
+  background: #fff;
+}
+.pr-run-content {
+  padding: 14px 16px max(16px, env(safe-area-inset-bottom));
+}
+.pr-run-meta {
+  margin-top: 4px;
+}
+.pr-run-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  min-height: 26px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.pr-run-nav-value {
+  color: #245aa3;
+}
+.pr-run-dd-value {
+  color: #b33327;
+}
+.pr-run-canvas {
+  width: 100%;
+  height: 275px;
+}
+.pr-run-trade-title {
+  scroll-margin-top: calc(60px + env(safe-area-inset-top));
+}
+.pr-run-trade {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.pr-run-trade .pr-pairs {
+  padding: 7px 0 0;
+}
+.pr-run-trade .pr-pairs dd {
+  text-align: left;
+}
+.pr-run-trade dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+.pr-run-trade [data-profit='loss'] {
+  color: #206855;
+}
+.pr-run-trade [data-profit='gain'] {
+  color: #b33327;
+}
+.pr-run-fills {
+  margin: 4px 0 0;
+  padding-inline-start: 20px;
+  font-size: 13px;
+}
+.pr-run-pages {
+  margin-top: 6px;
+}
+@media (max-width: 540px) {
+  .pr-wrap .pr-run-dialog {
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    max-width: 100%;
+    border-radius: 0;
+  }
+  .pr-run-content {
+    padding-inline: 12px;
+  }
+}
+
 .pr-exit .pr-sets {
   flex-wrap: wrap;
   gap: 4px;

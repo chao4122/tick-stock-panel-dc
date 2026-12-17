@@ -196,6 +196,8 @@ export const QK = {
   monitorRules:         ['monitor-rules'] as const,
   monitorRuleOptions:   ['monitor-rule-options'] as const,
   portfolioRisk:        ['portfolio-risk'] as const,
+  portfolioRiskRuns:    ['portfolio-risk', 'shared-runs'] as const,
+  portfolioRiskRun:     (id: string) => ['portfolio-risk', 'shared-runs', id] as const,
   lots:                 ['lots'] as const,
   lotsKline:            (symbols: string) => ['lots-kline', symbols] as const,
 

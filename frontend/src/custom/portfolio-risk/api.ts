@@ -156,11 +156,22 @@ export type Overview = {
   report_error?: string
   research: { report: Report; expired: boolean; until: string } | null
 }
+export type CloudRunSummary = {
+  run_id: string
+  strategy_id: string
+  created_at: string
+  summary: { total_return: number | null; max_drawdown: number | null; n_trades: number | null }
+}
+
+export type CloudRun = Pick<StrategyBacktestResult, 'run_id'> & Partial<Pick<
+  StrategyBacktestResult, 'config' | 'stats' | 'strategy_info' | 'equity_curve' | 'drawdown_curve' | 'trades'
+>>
+
 const root = '/api/custom/portfolio-risk'
 export const riskApi = {
-  history: () => request<{ runs: { run_id: string; strategy_id: string; created_at: string; summary: {
-    total_return: number | null; max_drawdown: number | null; n_trades: number | null
-  } }[] }>(root + '/runs', { quiet: true, cache: 'no-store' }),
+  history: () => request<{ runs: CloudRunSummary[] }>(root + '/runs', { quiet: true, cache: 'no-store' }),
+  run: (id: string, signal?: AbortSignal) =>
+    request<CloudRun>(root + '/runs/' + encodeURIComponent(id), { quiet: true, cache: 'no-store', signal }),
   overview: () => request<Overview>(root, { quiet: true, cache: 'no-store', timeoutMs: 8000 }),
   demo: (stage: string) => request<Row>(root + '/demo/' + stage, { quiet: true }),
   backtest: (start: string, end: string) =>

@@ -4,6 +4,7 @@
  * 从 pages/Dashboard.tsx 原样搬移(供 widgets.tsx 与 Dashboard 页共用),
  * 行为不变; A 股语义色约定: 红涨(text-bull)绿跌(text-bear)。
  */
+import { stockNameFor, stockLabel } from '@/lib/stockNames'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Activity, ArrowUpRight, Settings2 } from 'lucide-react'
@@ -109,7 +110,7 @@ export function StockNameButton({ symbol, name, onClick, className }: {
   onClick?: (symbol: string, name?: string) => void
   className?: string
 }) {
-  const stockName = name?.trim() || undefined
+  const stockName = stockNameFor(symbol, name) || undefined
   const label = stockName || symbol
   if (!symbol || !onClick) return <span className={cn('truncate', className)}>{label || '—'}</span>
   return (
@@ -117,7 +118,7 @@ export function StockNameButton({ symbol, name, onClick, className }: {
       type="button"
       aria-label={`查看 ${label} 行情`}
       aria-haspopup="dialog"
-      title={symbol}
+      title={stockLabel(symbol, stockName)}
       onClick={() => onClick(symbol, stockName)}
       className={cn(
         'min-w-0 truncate rounded-sm text-left underline decoration-current/30 underline-offset-2 hover:text-accent hover:decoration-current focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent',

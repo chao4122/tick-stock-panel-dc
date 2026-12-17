@@ -13,6 +13,7 @@
  * 费用/滑点参数与回测引擎同名同默认值。
  * 多账户: 所有查询按账户隔离 (queryKey 前缀 'paper'), 切换即换一套数据。
  */
+import { stockNameFor, stockLabel } from '@/lib/stockNames'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as echarts from 'echarts'
@@ -639,7 +640,7 @@ function OrderForm({ acc, holdings = [], onDone }: { acc: string; holdings?: Pap
         order_type: orderType,
       }, acc),
     onSuccess: r => {
-      setMsg({ ok: true, text: `已提交 ${ORDER_TYPE_LABEL[r.order.order_type]}单 ${r.order.side === 'buy' ? '买入' : '卖出'} ${r.order.symbol} x ${r.order.qty}` })
+      setMsg({ ok: true, text: `已提交 ${ORDER_TYPE_LABEL[r.order.order_type]}单 ${r.order.side === 'buy' ? '买入' : '卖出'} ${stockLabel(r.order.symbol)} x ${r.order.qty}` })
       onDone()
     },
     onError: e => setMsg({ ok: false, text: String((e as Error).message) }),
@@ -659,7 +660,7 @@ function OrderForm({ acc, holdings = [], onDone }: { acc: string; holdings?: Pap
     const b = boardTag(r.symbol)
     return {
       value: r.symbol,
-      label: r.name || r.code || r.symbol,
+      label: stockNameFor(r.symbol, r.name) || '名称待同步',
       left: r.symbol,
       hint: b ? <span className={cn('shrink-0 rounded border px-1 py-px text-[9px] leading-none', b.color)}>{b.label}</span> : null,
     }
@@ -754,7 +755,7 @@ function OrderForm({ acc, holdings = [], onDone }: { acc: string; holdings?: Pap
             side === 'buy' ? 'bg-bull hover:bg-bull/85' : 'bg-bear hover:bg-bear/85',
           )}
         >
-          {m.isPending ? '提交中…' : `${side === 'buy' ? '买入' : '卖出'} ${symbol.trim().toUpperCase() || ''}`}
+          {m.isPending ? '提交中…' : `${side === 'buy' ? '买入' : '卖出'} ${stockLabel(symbol.trim().toUpperCase())}`}
         </button>
         {msg && (
           <div className={cn(
@@ -2148,7 +2149,9 @@ function AccountPanel({ acc, name, onDeleted }: { acc: string; name?: string; on
     enabled: nameSymbols.length > 0,
     staleTime: 300000,
   })
-  const symbolNames = namesQ.data?.names ?? {}
+  const symbolNames = Object.fromEntries(
+    nameSymbols.map(symbol => [symbol, stockNameFor(symbol, namesQ.data?.names[symbol])]),
+  )
 
   // 'paper' 前缀兜底失效: 覆盖全部账户的全部查询 (订单变动可能影响净值/统计)
   const invalidateAll = () => qc.invalidateQueries({ queryKey: QK.paperAll })

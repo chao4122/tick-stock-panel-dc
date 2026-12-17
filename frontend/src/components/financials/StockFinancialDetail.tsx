@@ -1,3 +1,4 @@
+import { stockNameFor } from '@/lib/stockNames'
 import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { CalendarDays, TrendingUp, FileText, Wallet, Activity, Sparkles, AlertTriangle, Loader2, ChartPie } from 'lucide-react'
@@ -119,7 +120,8 @@ function formatValue(v: number | null | undefined, fmt: FmtType): string {
   }
 }
 
-export function StockFinancialDetail({ symbol, name }: Props) {
+export function StockFinancialDetail({ symbol, name: providedName }: Props) {
+  const name = stockNameFor(symbol, providedName)
   const [tab, setTab] = useState<TabKey>('metrics')
   // AI 分析:点击时检查历史,若已有同标的报告则二次确认
   const [checking, setChecking] = useState(false)

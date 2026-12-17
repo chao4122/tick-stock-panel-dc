@@ -1,3 +1,4 @@
+import { stockNameFor, stockLabel } from '@/lib/stockNames'
 import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -326,7 +327,7 @@ function StockSearchBox({
   }
 
   function handleSelect(r: { symbol: string; name: string }) {
-    onPreview(r.symbol, r.name)
+    onPreview(r.symbol, stockNameFor(r.symbol, r.name))
     setQuery('')
     setOpen(false)
     setActiveIdx(-1)
@@ -375,7 +376,7 @@ function StockSearchBox({
                     <span className="font-mono shrink-0 w-[80px]">{r.symbol}</span>
                     {/* 名称+标签组: 标签紧贴名称文字, 而不是被 flex-1 推到行尾 */}
                     <span className="flex min-w-0 flex-1 items-center gap-1">
-                      <span className="truncate text-secondary">{r.name}</span>
+                      <span className="truncate text-secondary">{stockNameFor(r.symbol, r.name)}</span>
                       {r.asset_type === 'etf' && (
                         <span className="shrink-0 px-1 py-0.5 rounded text-[10px] leading-none bg-accent/10 text-accent">ETF</span>
                       )}
@@ -540,7 +541,7 @@ const StockCard = React.memo(function StockCard({
   const board = boardTag(r.symbol)
   const price = r.rt_price ?? r.close
   const pct = r.rt_pct ?? r.change_pct
-  const name = r.rt_name ?? r.name
+  const name = stockNameFor(r.symbol, r.rt_name, r.name)
   const signals = getSignals(r)
   const isUp = (pct ?? 0) > 0
   const isDown = (pct ?? 0) < 0
@@ -1467,7 +1468,7 @@ export function Watchlist() {
                 onClick={() => { void preparation.refetch() }}
                 className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-muted/15 text-muted border border-border/50 whitespace-nowrap disabled:cursor-wait"
                 title={preparation.isFetching ? '正在按需补齐自选日K，已有数据仍可查看' :
-                  `${preparation.data?.filter(r => r.status !== 'ready').map(r => `${r.symbol}：${r.message}`).join('\n') || '日K暂未就绪，请检查数据源配置'}\n点击重试补齐`}
+                  `${preparation.data?.filter(r => r.status !== 'ready').map(r => `${stockLabel(r.symbol)}：${r.message}`).join('\n') || '日K暂未就绪，请检查数据源配置'}\n点击重试补齐`}
               >
                 <Clock className="h-2.5 w-2.5" />
                 {preparation.isFetching ? '补齐中' : preparation.data?.some(r => r.status === 'unsupported') ? '待配置' : '待数据'} {pendingCount}
@@ -1857,7 +1858,7 @@ export function Watchlist() {
                 const key = col.source.key
                 const price = r.rt_price ?? r.close
                 const pct = r.rt_pct ?? r.change_pct
-                const name = r.rt_name ?? r.name
+                const name = stockNameFor(r.symbol, r.rt_name, r.name)
                 // 自选页 symbol 列：预览 + 内嵌删除（减号图标，二次确认）
                 if (key === 'symbol') {
                   const board = boardTag(r.symbol)

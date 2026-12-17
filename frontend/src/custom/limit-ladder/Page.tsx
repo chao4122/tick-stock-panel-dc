@@ -1,3 +1,4 @@
+import { stockNameFor, stockLabel } from '@/lib/stockNames'
 import React, { useState, useCallback, useMemo, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useLocation } from 'react-router-dom'
@@ -240,7 +241,7 @@ const StockCard = React.memo(function StockCard({ stock, extFields, direction, s
   const [showMonitorMenu, setShowMonitorMenu] = useState(false)
   const [menuAnchor, setMenuAnchor] = useState<DOMRect | null>(null)
   const code = stock.symbol.replace(/\.BJ$/, '').replace(/\.SZ$/, '').replace(/\.SH$/, '')
-  const name = stock.name?.trim() || undefined
+  const name = stockNameFor(stock.symbol, stock.name) || undefined
   const tag = boardTag(stock.symbol)
   const status = stock.status || (direction === 'down' ? 'limit_down' : 'limit_up')
   const style = STATUS_STYLE[status] || STATUS_STYLE[direction === 'down' ? 'limit_down' : 'limit_up']
@@ -475,7 +476,7 @@ function MonitorMenu({ stock, direction, sealMode, monitorRule, anchorRect, hasD
     try {
       await api.monitorRuleSave({
         id: ruleId,
-        name: `封单监控 · ${stock.name ?? stock.symbol}`,
+        name: `封单监控 · ${stockLabel(stock.symbol, stock.name)}`,
         enabled: true,
         type: 'ladder',
         scope: 'symbols',
@@ -529,7 +530,7 @@ function MonitorMenu({ stock, direction, sealMode, monitorRule, anchorRect, hasD
         <div className="flex items-center justify-between px-3 py-2 border-b border-border bg-elevated/40">
           <div className="flex items-center gap-1.5 min-w-0">
             <Bell className="h-3.5 w-3.5 text-amber-400 shrink-0" />
-            <span className="font-medium text-foreground truncate">{stock.name ?? stock.symbol}</span>
+            <span className="font-medium text-foreground truncate">{stockLabel(stock.symbol, stock.name)}</span>
           </div>
           <button onClick={onClose} className="text-muted hover:text-foreground shrink-0"><X className="h-3.5 w-3.5" /></button>
         </div>

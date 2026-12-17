@@ -1,3 +1,4 @@
+import { stockNameFor } from '@/lib/stockNames'
 import React, { useCallback, useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import type { WatchlistGroup } from '@/lib/api'
@@ -117,6 +118,7 @@ const GroupCard = React.memo(function GroupCard({
       ) : (
         <div className="flex flex-col">
           {visible.map((r: any, i: number) => {
+            const name = stockNameFor(r.symbol, r.rt_name, r.name)
             const pct = rowPct(r)
             const price = r.rt_price ?? r.close
             const cls = priceColorClass(pct)
@@ -125,9 +127,9 @@ const GroupCard = React.memo(function GroupCard({
               <button
                 key={r.symbol}
                 type="button"
-                onClick={() => onPreview(r.symbol, r.rt_name ?? r.name ?? '')}
+                onClick={() => onPreview(r.symbol, name)}
                 className="flex w-full items-center gap-2 px-3 py-[5px] text-left transition-colors hover:bg-elevated/50"
-                title={`${r.symbol} ${r.rt_name ?? r.name ?? ''}`}
+                title={`${r.symbol} ${name}`}
               >
                 {showRank && (
                   <span className="w-4 shrink-0 text-right font-mono text-[10px] leading-none tabular-nums text-muted/70">
@@ -136,7 +138,7 @@ const GroupCard = React.memo(function GroupCard({
                 )}
                 <span className="shrink-0 font-mono text-xs text-foreground">{r.symbol}</span>
                 <span className="flex min-w-0 flex-1 items-center gap-1">
-                  <span className="min-w-0 truncate text-xs text-secondary">{r.rt_name ?? r.name}</span>
+                  <span className="min-w-0 truncate text-xs text-secondary">{name}</span>
                   {board && (
                     <span className={`shrink-0 inline-flex items-center justify-center px-1 h-[16px] rounded text-[9px] font-bold leading-none ${board.color}`}>
                       {board.label}

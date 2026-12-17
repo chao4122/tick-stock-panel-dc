@@ -84,8 +84,9 @@ it('opens highest-streak and ladder stocks with the other displayed securities a
     first, second, unnamed,
   ])
   await render(<>{widget('ladder')}</>)
-  await click('查看 600519.SH 行情')
-  expect(ctx.openStock).toHaveBeenLastCalledWith('ladder', unnamed.symbol, undefined, [
+  expect(host.querySelector('[title="贵州茅台 · 600519.SH"]')?.textContent).toContain('贵州茅台')
+  await click('查看 贵州茅台 行情')
+  expect(ctx.openStock).toHaveBeenLastCalledWith('ladder', unnamed.symbol, '贵州茅台', [
     first, second, unnamed, stocks[3],
   ])
   expect(host.querySelector('a[href="/limit-ladder?direction=up&date=2026-11-18"]')).not.toBeNull()
@@ -99,10 +100,11 @@ it('uses a native button across each stock ranking row', async () => {
   expect(ctx.openStock).toHaveBeenCalledWith('gain', second.symbol, second.name, [first, second])
 })
 
-it('opens a leader separately from the sector constituents and falls back to the stock code', async () => {
+it('opens a leader separately from the sector constituents and resolves its name from the local directory', async () => {
   await render(<>{widget('industry-rank')}{widget('concept-rank')}</>)
-  await click('查看 600519.SH 行情')
-  expect(ctx.openStock).toHaveBeenCalledWith('industry', unnamed.symbol, undefined, [
+  expect(host.querySelector('[title="贵州茅台 · 600519.SH"]')?.textContent).toContain('贵州茅台')
+  await click('查看 贵州茅台 行情')
+  expect(ctx.openStock).toHaveBeenCalledWith('industry', unnamed.symbol, '贵州茅台', [
     unnamed,
   ])
   expect(ctx.openDimension).not.toHaveBeenCalled()

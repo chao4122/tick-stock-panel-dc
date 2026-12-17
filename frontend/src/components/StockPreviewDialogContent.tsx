@@ -1,3 +1,4 @@
+import { stockNameFor } from '@/lib/stockNames'
 import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -122,7 +123,8 @@ function fmtAbnormalCalcTime(asofSec: number): string {
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 }
 
-export function StockPreviewDialogContent({ symbol, name, strategyDate, onClose, triggerInfo, navList: navListSource, onNavigate }: Props) {
+export function StockPreviewDialogContent({ symbol, name: suppliedName, strategyDate, onClose, triggerInfo, navList: navListSource, onNavigate }: Props) {
+  const name = stockNameFor(symbol, suppliedName) || undefined
   const panelId = useId()
   const sidePanelId = `${panelId}-side`
   const { data: prefs, isPending: preferencesLoading } = usePreferences()

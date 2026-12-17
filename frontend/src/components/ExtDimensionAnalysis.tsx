@@ -1,3 +1,4 @@
+import { stockNameFor, stockLabel } from '@/lib/stockNames'
 import { useMemo, useState, type ComponentType } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -191,13 +192,17 @@ export function ExtDimensionAnalysis({
     enabled: !!activeConfigId,
   })
 
-  const rows = rowsQuery.data?.rows ?? []
+  const rows = useMemo(() => (rowsQuery.data?.rows ?? []).map(row => {
+    const name = stockNameFor(row.symbol ?? row.code ?? row['股票代码'], row.name, row['股票简称'])
+    return name ? { ...row, name } : row
+  }), [rowsQuery.data?.rows])
   const baseFields = activeConfig?.fields ?? rowsQuery.data?.fields ?? []
   const fields = rows.some(r => r.name != null) && !baseFields.some(f => f.name === 'name')
     ? [...baseFields, { name: 'name', dtype: 'string', label: '名称' }]
     : baseFields
   const dimensionOptions = fields.filter(f => f.name !== 'symbol' && f.name !== 'code')
   const displayColumns = configuredColumns ?? columnsFromFields(fields, activeDimensionField, rows)
+  const showNameWithCode = !displayColumns.some(c => ['name', '股票简称'].includes(c.field))
   const groupColumns = (menu?.group_columns?.length ? menu.group_columns : [
     { field: '__dimension', label: activeKindLabel },
     { field: '__count', label: '股票数', type: 'number' as const, sortable: true },
@@ -414,7 +419,9 @@ export function ExtDimensionAnalysis({
                         <tr key={`${row.symbol ?? row.code ?? i}-${i}`} className="hover:bg-elevated/30">
                           {displayColumns.map(col => (
                             <td key={col.field} className={`whitespace-nowrap px-4 py-2 ${col.field === activeDimensionField ? 'max-w-[18rem] truncate text-secondary' : col.field === 'symbol' || col.field === 'code' || col.field === '股票代码' ? 'font-mono text-secondary' : 'text-foreground'}`}>
-                              {formatValue(row[col.field], col)}
+                              {showNameWithCode && ['symbol', 'code', '股票代码'].includes(col.field)
+                                ? stockLabel(row[col.field], row.name)
+                                : formatValue(row[col.field], col)}
                             </td>
                           ))}
                         </tr>

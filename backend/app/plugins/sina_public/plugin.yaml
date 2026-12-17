@@ -1,0 +1,14 @@
+name: sina_public
+display_name: 新浪公开行情
+runtime: none
+entry: app.plugins.sina_public.provider:SinaProvider
+datasets: [realtime, minute]
+description: |
+  使用新浪财经公开网页行情，免填密钥。数据可能延迟、缺失、限流或变更。
+  股票快照按本地证券表与近期已收盘日线合并分批请求，指数和自选 ETF 按需请求。
+  分钟 K 使用近期未复权数据，无成交时段可能缺行。请勿用于高频交易或批量分发。
+usage_notes:
+  - 建议每 60 秒刷新行情。只在查看时拉取分钟线，建议关闭全市场历史分钟同步。
+  - 分钟图按最近 5 个交易日使用，实际以返回记录为准。不提供深度盘口或全量分钟推送。
+homepage: https://finance.sina.com.cn/
+homepage_label: 新浪财经

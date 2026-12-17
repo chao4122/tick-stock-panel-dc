@@ -741,7 +741,7 @@ test('a failed source shows the physical row and fields with instructions to cap
   await render()
   expect(button('按原输入重试').disabled).toBe(true)
   expect(button('复制为新任务').disabled).toBe(false)
-  expect(host.textContent).toContain('2025-07-01 的 600000.SH')
+  expect(host.textContent).toContain('2025-07-01 的 浦发银行 · 600000.SH')
   expect(host.textContent).toContain('修正来源后请重新预检并提交新计划')
   const list = host.querySelector('[aria-label="源数据问题"]')!
   expect(list.children).toHaveLength(1)

@@ -1,3 +1,4 @@
+import { stockNameFor } from '@/lib/stockNames'
 import { useRef, useState, type FormEvent } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { Database, X } from 'lucide-react'
@@ -123,7 +124,7 @@ export function SnapshotForm({ onCreated, onClose }: {
                       submit.reset()
                     }}
                   >
-                    {name && <span>{name}</span>}
+                    <span>{stockNameFor(symbol, name)}</span>
                     <span className="font-mono text-secondary">{symbol}</span>
                     <X aria-hidden="true" className="ml-1 size-3.5 text-secondary" />
                   </Button>

@@ -1,3 +1,4 @@
+import { stockNameFor } from '@/lib/stockNames'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -148,7 +149,7 @@ export function PriceAlertDialog({
   const save = useMutation({
     mutationFn: () => api.monitorRuleSave({
       id: genRuleId(),
-      name: `点位提醒 · ${name || symbol} · ${direction === 'up' ? '涨至' : '跌至'}${selectedLabel || fmtAssetPrice(targetValue, assetType)}`,
+      name: `点位提醒 · ${stockNameFor(symbol, name) || symbol} · ${direction === 'up' ? '涨至' : '跌至'}${selectedLabel || fmtAssetPrice(targetValue, assetType)}`,
       enabled: true,
       type: 'price',
       asset_type: assetType,
@@ -227,7 +228,7 @@ export function PriceAlertDialog({
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <h2 id="price-alert-title" className="text-sm font-semibold text-foreground">点位提醒</h2>
-              <span className="truncate text-xs text-secondary">{name || symbol}</span>
+              <span className="truncate text-xs text-secondary">{stockNameFor(symbol, name) || '名称待同步'}</span>
               <span className="shrink-0 font-mono text-[10px] text-muted">{symbol}</span>
             </div>
             <div className="mt-0.5 text-[10px] text-muted">

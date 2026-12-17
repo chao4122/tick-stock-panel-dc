@@ -2,6 +2,7 @@
  * 看板展示组件。市场概览和个股详情回调由 Dashboard 页提供，
  * 避免各卡片重复查询行情或自行挂载详情。
  */
+import { stockNameFor, stockLabel } from '@/lib/stockNames'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
@@ -222,7 +223,7 @@ export function StockList({ title, rows, mode, onStockClick, activeSymbol }: {
       </div>
       <div className="min-h-0 flex-1 space-y-1 overflow-y-auto">
         {rows.slice(0, 8).map((r, idx) => {
-          const name = r.name?.trim() || undefined
+          const name = stockNameFor(r.symbol, r.name) || undefined
           const board = boardTag(r.symbol)
           const clickable = !!(onStockClick && r.symbol)
           const Row = clickable ? 'button' : 'div'
@@ -238,14 +239,14 @@ export function StockList({ title, rows, mode, onStockClick, activeSymbol }: {
                 type: 'button' as const,
                 'aria-label': `查看 ${name || r.symbol} 行情`,
                 'aria-haspopup': 'dialog' as const,
-                title: r.symbol,
+                title: stockLabel(r.symbol, name),
                 onClick: () => onStockClick?.(r.symbol, name),
               } : {})}
             >
               <span className="text-center font-mono text-[10px] text-muted">{idx + 1}</span>
               <span className="min-w-0">
                 <span className="flex items-center gap-1">
-                  <span className="truncate text-[11px] text-foreground group-hover:text-accent">{name || r.symbol}</span>
+                  <span className="truncate text-[11px] text-foreground group-hover:text-accent">{name || '名称待同步'}</span>
                   {board && (
                     <span className={`inline-flex h-3 shrink-0 items-center justify-center rounded border px-1 text-[8px] font-bold leading-none ${board.color}`}>
                       {board.label}
@@ -428,6 +429,7 @@ export function MonitorWidget({ onStockClick, activeSymbol, monitorHref }: {
           const pct = ev.change_pct ?? 0
           const isStrategy = ev.source === 'strategy'
           const isSector = ev.source === 'sector'
+          const eventName = isSector ? ev.name : stockNameFor(ev.symbol, ev.name)
           const clickable = isSector ? !!monitorHref : !!ev.symbol
           const actionClass = 'absolute inset-0 z-[1] rounded-md focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent'
           const board = ev.symbol ? boardTag(ev.symbol) : null
@@ -454,7 +456,7 @@ export function MonitorWidget({ onStockClick, activeSymbol, monitorHref }: {
                   type="button"
                   className={actionClass}
                   aria-haspopup="dialog"
-                  aria-label={`查看 ${ev.name?.trim() || ev.symbol} 行情`}
+                  aria-label={`查看 ${eventName || ev.symbol} 行情`}
                   title={`查看 ${ev.symbol} 行情`}
                   onClick={() => onStockClick(ev, alertNav)}
                 />
@@ -467,7 +469,7 @@ export function MonitorWidget({ onStockClick, activeSymbol, monitorHref }: {
                       {board.label}
                     </span>
                   )}
-                  {ev.name && <span className="max-w-[5rem] truncate text-[10px] text-secondary">{ev.name}</span>}
+                  {eventName && <span className="max-w-[5rem] truncate text-[10px] text-secondary">{eventName}</span>}
                 </span>
                 <span className="flex-1" />
                 {ev.price != null && (

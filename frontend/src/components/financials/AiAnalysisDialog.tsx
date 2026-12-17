@@ -1,3 +1,4 @@
+import { stockNameFor } from '@/lib/stockNames'
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
@@ -113,7 +114,7 @@ export function AiAnalysisDialog({ task, mode, minimized }: Props) {
                   <span className="text-sm font-semibold text-foreground truncate">
                     {isHistory ? '历史分析报告' : 'AI 财务分析'}
                   </span>
-                  {task && <span className="text-xs text-secondary truncate">{task.name}</span>}
+                  {task && <span className="text-xs text-secondary truncate">{stockNameFor(task.symbol, task.name)}</span>}
                   {task && <span className="text-[10px] font-mono text-muted shrink-0">{task.symbol}</span>}
                 </div>
                 <div className="flex items-center gap-2 mt-0.5 text-[10px] text-muted">

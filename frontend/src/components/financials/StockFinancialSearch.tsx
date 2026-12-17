@@ -1,3 +1,4 @@
+import { stockNameFor } from '@/lib/stockNames'
 import { useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -48,7 +49,7 @@ export function StockFinancialSearch({ onSelect, assetTypes, inputId, className 
   }, [])
 
   function handleSelect(r: { symbol: string; name: string }) {
-    onSelect(r.symbol, r.name)
+    onSelect(r.symbol, stockNameFor(r.symbol, r.name))
     setQuery('')
     setOpen(false)
     setActiveIdx(-1)
@@ -122,7 +123,7 @@ export function StockFinancialSearch({ onSelect, assetTypes, inputId, className 
                   }`}
                 >
                   <span className="font-mono shrink-0 text-xs w-[88px]">{r.symbol}</span>
-                  <span className="truncate text-sm flex-1">{r.name}</span>
+                  <span className="truncate text-sm flex-1">{stockNameFor(r.symbol, r.name)}</span>
                   {(() => {
                     const b = boardTag(r.symbol)
                     return b && (

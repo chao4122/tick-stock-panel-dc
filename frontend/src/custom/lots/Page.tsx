@@ -1,3 +1,4 @@
+import { stockNameFor, stockLabel } from '@/lib/stockNames'
 import { useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
@@ -14,6 +15,7 @@ import { DateShortcuts } from '@/components/DateShortcuts'
 import { StockPreviewDialog } from '@/components/StockPreviewDialog'
 import { toNavItems } from '@/lib/listNav'
 import { boardTag } from '@/components/stock-table/primitives'
+import { lotLookup, stockDirectory } from '@/custom/portfolio-risk/stockDirectory'
 
 const emptyDraft = (): Lot => ({
   id: '',
@@ -63,7 +65,9 @@ export function Lots() {
     enabled: allSymbols.length > 0,
     staleTime: 300000,
   })
-  const symbolNames = namesQuery.data?.names ?? {}
+  const symbolNames = useMemo(() => Object.fromEntries(allSymbols.map(symbol => [
+    symbol, stockNameFor(symbol, namesQuery.data?.names[symbol]),
+  ])), [allSymbols, namesQuery.data])
 
   // 9999 哨兵: 未记买入日期的排最后
   const sortedLots = useMemo(() => {
@@ -169,7 +173,7 @@ export function Lots() {
                         <td className="px-4 py-2.5">
                           <button
                             onClick={() => setPreviewSymbol(lot.symbol)}
-                            title={`查看 ${lot.symbol} 日K`}
+                            title={`查看 ${stockLabel(lot.symbol, symbolNames[lot.symbol])} 日K`}
                             className="inline-flex items-center gap-1.5 min-w-0 hover:bg-elevated/50 rounded px-0.5 py-0.5 transition-colors cursor-pointer"
                           >
                             <span className="font-mono font-medium text-foreground">{lot.symbol}</span>
@@ -256,6 +260,7 @@ function LotDialog({ lot, onClose }: { lot: Lot; onClose: () => void }) {
   const qc = useQueryClient()
   const [draft, setDraft] = useState<Lot>(() => ({ ...lot }))
   const [symbolQuery, setSymbolQuery] = useState('')
+  const [searchFocused, setSearchFocused] = useState(false)
   const [error, setError] = useState('')
 
   // 数字字段用本地字符串承载 (可先清空再输入), 提交时才解析成数值;
@@ -279,8 +284,19 @@ function LotDialog({ lot, onClose }: { lot: Lot; onClose: () => void }) {
     enabled: symbolQuery.trim().length > 0,
   })
 
+  const { exact, suggestions } = useMemo(
+    () => lotLookup(symbolQuery, symbolSearch.data?.results),
+    [symbolQuery, symbolSearch.data],
+  )
+  const selected = stockDirectory.get(draft.symbol)
+  const choose = (symbol: string) => {
+    setDraft(d => ({ ...d, symbol }))
+    setSymbolQuery('')
+    setSearchFocused(false)
+    setError('')
+  }
   const save = useMutation({
-    mutationFn: (vals: Partial<Lot>) => api.lotSave({ ...draft, ...vals, symbol: draft.symbol.trim() }),
+    mutationFn: (vals: Partial<Lot>) => api.lotSave({ ...draft, ...vals }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: QK.lots })
       qc.invalidateQueries({ queryKey: QK.monitorRules })
@@ -296,8 +312,10 @@ function LotDialog({ lot, onClose }: { lot: Lot; onClose: () => void }) {
 
   const submit = () => {
     setError('')
-    if (!draft.symbol.trim()) return setError('请选择标的')
+    const symbol = draft.symbol.trim() || exact?.symbol
+    if (!symbol) return setError('请输入完整的名称、代码，或从候选中选择标的')
     const vals: Partial<Lot> = {
+      symbol,
       qty: parseNum(nums.qty),
       cost_price: parseNum(nums.cost_price),
       target_pct: parseNum(nums.target_pct),
@@ -327,31 +345,48 @@ function LotDialog({ lot, onClose }: { lot: Lot; onClose: () => void }) {
           {draft.symbol ? (
             <div className="flex items-center gap-2">
               <span className="inline-flex items-center gap-1 rounded bg-elevated px-2 py-1 font-mono text-[11px] text-secondary">
-                {draft.symbol}
+                {selected ? `${selected.name} · ${selected.code}` : draft.symbol}
                 <button onClick={() => setDraft(d => ({ ...d, symbol: '' }))} className="text-muted hover:text-danger cursor-pointer"><span className="text-[10px]">✕</span></button>
               </span>
               <span className="text-[10px] text-muted">点 ✕ 可重选</span>
             </div>
           ) : (
-            <div className="relative">
+            <div
+              className="relative"
+              onFocus={() => setSearchFocused(true)}
+              onBlur={event => {
+                if (!event.currentTarget.contains(event.relatedTarget)) setSearchFocused(false)
+              }}
+            >
               <input
                 value={symbolQuery}
-                onChange={e => setSymbolQuery(e.target.value)}
-                placeholder="搜索代码或名称..."
+                onChange={e => { setSymbolQuery(e.target.value); setError('') }}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing && exact) {
+                    e.preventDefault()
+                    choose(exact.symbol)
+                  }
+                }}
+                placeholder="输入股票或 ETF 名称、代码"
                 autoFocus
                 className="h-9 w-full rounded-btn border border-border bg-base pl-8 pr-3 text-xs text-foreground focus:outline-none focus:border-accent/50"
               />
               <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted" />
-              {symbolSearch.data && symbolSearch.data.results.length > 0 && (
+              {!searchFocused && exact && (
+                <span className="block mt-1 text-[11px] text-accent">{exact.name} · {exact.code}</span>
+              )}
+              {searchFocused && suggestions.length > 0 && (
                 <div className="absolute z-10 mt-1 max-h-48 w-full overflow-auto rounded border border-border bg-surface shadow-lg">
-                  {symbolSearch.data.results.map(r => (
+                  {suggestions.map(r => (
                     <button
                       key={r.symbol}
-                      onClick={() => { setDraft(d => ({ ...d, symbol: r.symbol })); setSymbolQuery('') }}
+                      tabIndex={exact ? -1 : 0}
+                      onMouseDown={event => event.preventDefault()}
+                      onClick={() => choose(r.symbol)}
                       className="block w-full px-2.5 py-1.5 text-left text-[11px] hover:bg-elevated cursor-pointer"
                     >
                       <span className="font-mono text-foreground/80">{r.symbol}</span>
-                      <span className="ml-1.5 text-muted">{r.name}</span>
+                      <span className="ml-1.5 text-muted">{stockNameFor(r.symbol, r.name)}</span>
                     </button>
                   ))}
                 </div>

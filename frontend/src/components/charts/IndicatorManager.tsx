@@ -1,3 +1,4 @@
+import { stockLabel } from '@/lib/stockNames'
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { useQueryClient } from '@tanstack/react-query'
@@ -367,7 +368,7 @@ export function IndicatorManager({ initial, initialId, symbol, view, evalTimefra
       <header className="relative z-20 flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2 sm:px-4">
         <div className="min-w-0">
           <h2 id={titleId} className="text-[14px] font-semibold leading-5 text-foreground">自定义指标</h2>
-          <p className="mt-0.5 flex items-center gap-2 text-xs text-secondary"><span>{label}</span><span className="text-muted">/</span><span className="font-mono">{symbol}</span></p>
+          <p className="mt-0.5 flex items-center gap-2 text-xs text-secondary"><span>{label}</span><span className="text-muted">/</span><span className="font-mono">{stockLabel(symbol)}</span></p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {dirty && <span className="mr-2 inline-flex items-center gap-1.5 text-xs text-warning"><span className="h-1.5 w-1.5 rounded-full bg-current" />未保存</span>}
@@ -582,7 +583,7 @@ export function IndicatorManager({ initial, initialId, symbol, view, evalTimefra
                       <p>周期通常为 2～512 根；REF 仅向过去引用。EMA/SMA 从预热数据的首个有效值初始化，每条公式最多 200 个词元、12 层嵌套，预热最多 4096 根。</p>
                     </>}
                   </section> : <section aria-label="指标预览" className="space-y-4">
-                    <div><h3 className="text-xs font-medium text-foreground">{definition.name || '当前指标'}</h3><p className="mt-1 text-xs text-secondary">{symbol} · {label} · 当前行情快照</p></div>
+                    <div><h3 className="text-xs font-medium text-foreground">{definition.name || '当前指标'}</h3><p className="mt-1 text-xs text-secondary">{stockLabel(symbol)} · {label} · 当前行情快照</p></div>
                     {shownPreview ? <>
                       <div className="overflow-hidden rounded-card border border-border bg-base"><PreviewChart preview={shownPreview} view={view} evalTimeframe={activeTimeframe} volumeCompare={volumeCompare} /></div>
                       <div className="flex flex-wrap gap-x-4 gap-y-2 border-y border-border/60 py-2">{shownPreview.evaluation.results[0]?.outputs.filter(output => !output.hidden).map(output => <div key={output.key} className="inline-flex min-w-0 items-baseline gap-2"><span className="truncate text-[11px] text-secondary">{output.label}</span><span className="font-mono text-xs" style={{ color: output.color }}>{output.values.at(-1)?.toFixed(definition.precision) ?? '—'}</span></div>)}</div>

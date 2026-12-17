@@ -1,3 +1,4 @@
+import { stockNameFor } from '@/lib/stockNames'
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -394,7 +395,7 @@ export function AuctionScanCard({
                     >
                       <td className="py-2 pr-3">
                         <div className="flex items-center gap-1.5">
-                          <span className="font-medium text-foreground">{row.name || row.symbol}</span>
+                          <span className="font-medium text-foreground">{stockNameFor(row.symbol, row.name) || '名称待同步'}</span>
                           <span className="text-[10px] text-muted">{row.symbol}</span>
                           {tag && (
                             <span className={`rounded border px-1 py-px text-[9px] leading-tight ${tag.color}`}>

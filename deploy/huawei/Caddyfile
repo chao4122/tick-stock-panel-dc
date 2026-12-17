@@ -1,0 +1,15 @@
+{$TSP_DOMAIN} {
+	encode zstd gzip
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		-Server
+	}
+	request_body {
+		max_size 64KB
+	}
+	reverse_proxy risk:3018 {
+		header_down Set-Cookie "^(.*)$" "$1; Secure"
+	}
+}

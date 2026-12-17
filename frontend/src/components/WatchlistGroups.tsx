@@ -1,3 +1,4 @@
+import { stockLabel } from '@/lib/stockNames'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQueryClient } from '@tanstack/react-query'
@@ -607,7 +608,7 @@ export function WatchlistGroupPicker({ groups, groupIds, symbol, disabled, onTog
             : 'text-muted hover:border-accent/30 hover:text-accent'
         } ${disabled ? 'opacity-40' : ''}`}
         title={memberGroups.length === 0 ? '未分组 — 点击设置分组' : `分组：${titleNames}`}
-        aria-label={`${symbol} 的分组`}
+        aria-label={`${stockLabel(symbol)} 的分组`}
         aria-haspopup="menu"
         aria-expanded={open}
       >
@@ -633,7 +634,7 @@ export function WatchlistGroupPicker({ groups, groupIds, symbol, disabled, onTog
         <div
           ref={popRef}
           role="menu"
-          aria-label={`${symbol} 的分组`}
+          aria-label={`${stockLabel(symbol)} 的分组`}
           data-watchlist-group-menu
           style={{
             position: 'fixed',

@@ -1,3 +1,4 @@
+import { stockNameFor, stockLabel } from '@/lib/stockNames'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
@@ -309,13 +310,13 @@ function BenchmarkCard({ q, onOpenStock }: {
                 type="button"
                 onClick={() => onOpenStock(i.thscode, i.name ?? undefined, navItems)}
                 className="flex w-full items-center gap-2 border-t border-border/30 px-4 py-2 text-left text-[11px] transition-colors hover:bg-accent/[0.05]"
-                title={`查看 ${i.name ?? i.thscode} 详情 · 竞价 ${gap ?? '—'}%`}
+                title={`查看 ${stockLabel(i.thscode, i.name)} 详情 · 竞价 ${gap ?? '—'}%`}
               >
                 <span className={('w-14 shrink-0 font-mono tabular-nums ' + priceColorClass(gap)).trim()}>
                   {gap == null ? '—' : fmtPct(gap / 100)}
                 </span>
                 <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                  <span className="truncate text-foreground">{i.name ?? i.thscode}</span>
+                  <span className="truncate text-foreground">{stockNameFor(i.thscode, i.name) || '名称待同步'}</span>
                   <span className="shrink-0 font-mono text-[9px] text-muted">{i.ticker ?? i.thscode}</span>
                   {(() => { const b = boardTag(i.thscode); return b && (
                     <span className={`shrink-0 inline-flex items-center rounded border px-1 text-[8px] font-bold leading-tight ${b.color}`}>
@@ -389,7 +390,7 @@ function IntradayView({ onPreview }: {
     }
     if (excludeSt) list = list.filter(r => !(r.name ?? '').toUpperCase().includes('ST'))
     const s = query.trim().toLowerCase()
-    if (s) list = list.filter(r => `${r.symbol} ${r.name ?? ''}`.toLowerCase().includes(s))
+    if (s) list = list.filter(r => stockLabel(r.symbol, r.name).toLowerCase().includes(s))
     return list
   }, [data, sigFilter, boardFilter, excludeSt, query])
 
@@ -546,7 +547,7 @@ const IntradayRowView = memo(function IntradayRowView({ row, rank, onPreview }: 
           className="flex min-w-0 items-center gap-1.5 text-left"
         >
           <span className="shrink-0 font-mono text-xs text-foreground transition-colors duration-150 group-hover:text-accent">{row.symbol}</span>
-          <span className="min-w-0 max-w-40 truncate text-xs text-secondary transition-colors duration-150 group-hover:text-foreground">{row.name ?? '—'}</span>
+          <span className="min-w-0 max-w-40 truncate text-xs text-secondary transition-colors duration-150 group-hover:text-foreground">{stockNameFor(row.symbol, row.name) || '—'}</span>
           {board && (
             <span className={`shrink-0 rounded border px-1 text-[9px] font-bold leading-tight ${board.color}`}>
               {board.label}
@@ -671,7 +672,7 @@ function DeviationView({ onPreview }: {
     if (excludeSt) list = list.filter(r => !(r.name ?? '').toUpperCase().includes('ST'))
     const q = query.trim().toLowerCase()
     if (q) {
-      list = list.filter(r => `${r.symbol} ${r.name ?? ''}`.toLowerCase().includes(q))
+      list = list.filter(r => stockLabel(r.symbol, r.name).toLowerCase().includes(q))
     }
     return list
   }, [view, windowFilter, direction, boardFilter, watchlistOnly, excludeSt, watchSymbols, query, minCloseness])
@@ -1014,7 +1015,7 @@ const AbnormalRowView = memo(function AbnormalRowView({ row, rank, onPreview }: 
           className="flex min-w-0 items-center gap-1.5 text-left"
         >
           <span className="shrink-0 font-mono text-xs text-foreground group-hover:text-accent transition-colors duration-150">{row.symbol}</span>
-          <span className="min-w-0 max-w-40 truncate text-xs text-secondary group-hover:text-foreground transition-colors duration-150">{row.name ?? '—'}</span>
+          <span className="min-w-0 max-w-40 truncate text-xs text-secondary group-hover:text-foreground transition-colors duration-150">{stockNameFor(row.symbol, row.name) || '—'}</span>
           {board && (
             <span className={`shrink-0 rounded px-1 text-[9px] font-bold leading-tight border ${board.color}`}>
               {board.label}

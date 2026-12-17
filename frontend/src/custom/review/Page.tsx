@@ -9,6 +9,7 @@
  * 归属: 扩展域消费页 (官方), 经 custom/review/extension.tsx 注册路由与导航;
  * 对核心能力均为只读 import (api/QK/组件/状态库), 不承载核心域语义。
  */
+import { stockNameFor } from '@/lib/stockNames'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -1079,7 +1080,7 @@ function _dtCode(i: DragonTigerStockItem): string {
 
 /** 榜单标的展示名: 名称优先, 无名称时退代码/ticker。 */
 function _dtLabel(i: DragonTigerStockItem): string {
-  return i.name ?? (_dtCode(i) || '—')
+  return stockNameFor(_dtCode(i), i.name) || _dtCode(i) || '—'
 }
 
 /** 排名序号色: 前三用暖色系奖牌感, 其余弱化 */

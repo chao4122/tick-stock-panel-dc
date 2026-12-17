@@ -1,0 +1,7 @@
+# Optional domain mode. Set TSP_DOMAIN and TSP_PORT=443 before copying to compose.override.yaml.
+services:
+  gateway:
+    environment:
+      TSP_DOMAIN: "${TSP_DOMAIN:?Set your DNS hostname in .env first}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro

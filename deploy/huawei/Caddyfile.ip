@@ -1,0 +1,32 @@
+{
+	default_sni {$TSP_PUBLIC_IP}
+	auto_https disable_redirects
+}
+
+# Caddy intercepts HTTP-01 validations before ordinary requests.
+:80 {
+	respond 404
+}
+
+https://{$TSP_PUBLIC_IP} {
+	tls {
+		issuer acme {
+			dir https://acme-v02.api.letsencrypt.org/directory
+			profile shortlived
+			disable_tlsalpn_challenge
+		}
+	}
+	encode zstd gzip
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		-Server
+	}
+	request_body {
+		max_size 64KB
+	}
+	reverse_proxy risk:3018 {
+		header_down Set-Cookie "^(.*)$" "$1; Secure"
+	}
+}

@@ -1,3 +1,4 @@
+import { stockNameFor } from '@/lib/stockNames'
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -135,6 +136,7 @@ export function AlertToastContainer() {
       <AnimatePresence>
         {items.map(item => {
           const ev = item.alert
+          const eventName = ev.source === 'sector' ? ev.name : stockNameFor(ev.symbol, ev.name)
           const sev = SEVERITY_BAR[ev.severity ?? 'info'] ?? SEVERITY_BAR.info
           const badgeKey = (ev.source === 'strategy' && ev.type) ? ev.type : ev.source
           const badge = SOURCE_BADGE[badgeKey] ?? { label: badgeKey, cls: 'bg-elevated text-muted' }
@@ -153,7 +155,7 @@ export function AlertToastContainer() {
               onClick={() => handleClick(item.id)}
               role="button"
               tabIndex={0}
-              aria-label={`查看监控通知${ev.name ? ` ${ev.name}` : ''}${ev.symbol ? ` ${ev.symbol}` : ''}`}
+              aria-label={`查看监控通知${eventName ? ` ${eventName}` : ''}${ev.symbol ? ` ${ev.symbol}` : ''}`}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault()
@@ -171,7 +173,7 @@ export function AlertToastContainer() {
                   {badge.label}
                 </span>
                 {ev.symbol && <span className="font-mono text-xs font-medium text-foreground shrink-0">{ev.symbol}</span>}
-                {ev.name && <span className="text-xs text-secondary truncate flex-1">{ev.name}</span>}
+                {eventName && <span className="text-xs text-secondary truncate flex-1">{eventName}</span>}
                 {ev.change_pct != null && (
                   <span className={cn('inline-flex items-center gap-0.5 text-[10px] font-mono font-medium shrink-0', pct >= 0 ? 'text-danger' : 'text-bear')}>
                     {pct >= 0 ? <TrendingUp className="h-2.5 w-2.5" /> : <TrendingDown className="h-2.5 w-2.5" />}

@@ -79,6 +79,7 @@ export default defineConfig({
     outDir: 'dist',
     sourcemap: false,
     rollupOptions: {
+      input: { app: path.resolve(__dirname, 'index.html'), risk: path.resolve(__dirname, 'risk.html') },
       output: {
         // 把重型图表库拆到独立 chunk, 避免打进主包 + 让页面按需加载。
         // 用函数形式按 node_modules 路径匹配, 比对象形式更可靠。

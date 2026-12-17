@@ -6,6 +6,7 @@
  * 白等几十秒且返回空。因此这里把缺口如实列出、明确标注可尝试补齐, 让用户
  * 知道「同步完成」不等于「数据完整」。
  */
+import { stockLabel } from '@/lib/stockNames'
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, Download, Loader2, RefreshCw, Search } from 'lucide-react'
@@ -34,7 +35,7 @@ export function MinuteGapPanel({ hasCap = true, onJobStart, onReload }: {
   const all = gaps.data?.gaps ?? []
   const filtered = useMemo(() => {
     const kw = filter.trim().toUpperCase()
-    return kw ? all.filter(g => g.symbol.toUpperCase().includes(kw) || g.date.includes(kw)) : all
+    return kw ? all.filter(g => stockLabel(g.symbol).toUpperCase().includes(kw) || g.date.includes(kw)) : all
   }, [all, filter])
   const repairTargets = useMemo(() => filtered.map(({ symbol, date }) => ({ symbol, date })), [filtered])
   const repair = useMutation({
@@ -170,7 +171,7 @@ export function MinuteGapPanel({ hasCap = true, onJobStart, onReload }: {
                   className="minute-gap-row px-3 py-2.5 text-[11px] hover:bg-elevated/40"
                 >
                   <div className="minute-gap-identity">
-                    <span className="break-all font-mono text-xs text-foreground">{g.symbol}</span>
+                    <span className="break-all font-mono text-xs text-foreground">{stockLabel(g.symbol)}</span>
                     <span className="whitespace-nowrap font-mono text-secondary">{g.date}</span>
                   </div>
                   <dl className="minute-gap-metrics">

@@ -1,3 +1,4 @@
+import { stockNameFor } from '@/lib/stockNames'
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -32,7 +33,8 @@ function TransferDialog({ source, groups, entries, onClose }: Props & { onClose:
   const members = entries.filter(entry => source === 'all' || (source === 'ungrouped'
     ? !entry.group_ids?.length : entry.group_ids?.includes(source)))
   const search = query.trim().toLowerCase()
-  const visible = members.filter(e => e.symbol.toLowerCase().includes(search) || e.name?.toLowerCase().includes(search))
+  const visible = members.map(e => ({ ...e, name: stockNameFor(e.symbol, e.name) }))
+    .filter(e => e.symbol.toLowerCase().includes(search) || e.name.toLowerCase().includes(search))
   const symbols = members.filter(e => selected.has(e.symbol)).map(e => e.symbol)
   const allVisible = visible.length > 0 && visible.every(e => selected.has(e.symbol))
   const someVisible = visible.some(e => selected.has(e.symbol))

@@ -448,7 +448,7 @@ it('扩展按 order 和 id 追加，只有选中面板挂载，切股和重开�
     button('研究').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
   })
   expect(button('研究').getAttribute('aria-selected')).toBe('true')
-  expect(panel().textContent).toBe('000001.SZ 无简称')
+  expect(panel().textContent).toBe('000001.SZ 平安银行')
   expect(panel().querySelector('input')!.value).toBe('')
   expect(Other).not.toHaveBeenCalled()
   click('分时')

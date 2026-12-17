@@ -1,3 +1,4 @@
+import { stockNameFor } from '@/lib/stockNames'
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Loader2, Check, AlertCircle } from 'lucide-react'
@@ -206,7 +207,7 @@ function BubbleItem({ task, isLast, onPointerDown }: {
 
         {/* 标的名(单行) */}
         <span className="flex-1 min-w-0 text-[11px] font-medium text-foreground leading-none truncate">
-          {task.name || task.symbol}
+          {stockNameFor(task.symbol, task.name) || task.symbol}
         </span>
 
         {/* 状态后缀 */}

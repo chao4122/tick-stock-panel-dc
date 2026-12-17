@@ -1,3 +1,4 @@
+import { stockNameFor } from '@/lib/stockNames'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useVirtualizer } from '@tanstack/react-virtual'
@@ -46,10 +47,6 @@ function symbolKeys(symbol: unknown): string[] {
 
 function finite(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
-}
-
-function stockName(row: Record<string, any>): string {
-  return String(row.name ?? row['股票简称'] ?? row['名称'] ?? '')
 }
 
 function stockSymbol(row: Record<string, any>): string {
@@ -113,7 +110,7 @@ export function DimensionMembersDialogContent({ target, onClose, onStockClick }:
         ...member,
         ...market,
         symbol,
-        name: market?.name ?? stockName(member),
+        name: stockNameFor(symbol, market?.name, member.name, member['股票简称'], member['名称']),
       }]
     })
   }, [marketMap, membersQuery.data?.rows])
@@ -124,7 +121,7 @@ export function DimensionMembersDialogContent({ target, onClose, onStockClick }:
       ? rows.filter(row => `${row.symbol} ${row.name ?? ''}`.toLowerCase().includes(keyword))
       : rows
     return [...filtered].sort((a, b) => {
-      if (sortMode === 'name') return String(a.name ?? a.symbol).localeCompare(String(b.name ?? b.symbol), 'zh-CN')
+      if (sortMode === 'name') return String(a.name || a.symbol).localeCompare(String(b.name || b.symbol), 'zh-CN')
       if (sortMode === 'amount_desc') return (finite(b.amount) ?? -Infinity) - (finite(a.amount) ?? -Infinity)
       const av = finite(a.change_pct)
       const bv = finite(b.change_pct)
@@ -266,7 +263,7 @@ export function DimensionMembersDialogContent({ target, onClose, onStockClick }:
                     >
                       <span className="min-w-0">
                         <span className="flex min-w-0 items-center gap-1.5">
-                          <span className="min-w-0 truncate font-medium text-foreground">{row.name || row.symbol}</span>
+                          <span className="min-w-0 truncate font-medium text-foreground">{row.name || '名称待同步'}</span>
                           {board && <span className={`inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded border text-[9px] font-bold ${board.color}`}>{board.label}</span>}
                         </span>
                         <span className="block font-mono text-[10px] text-muted">{row.symbol}</span>

@@ -1,3 +1,4 @@
+import { stockNameFor, stockLabel } from '@/lib/stockNames'
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react'
 import { useNavigate, useSearchParams, Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -419,6 +420,7 @@ function AlertsList({ alertsQuery, confirmClear, setConfirmClear, total, enterTs
       ) : (
         <div className="space-y-2">
               {events.map((ev: any, i: number) => {
+            const eventName = ev.source === 'sector' ? ev.name : stockNameFor(ev.symbol, ev.name)
             const sev = SEVERITY_CONFIG[ev.severity ?? 'info'] ?? SEVERITY_CONFIG.info
             const SevIcon = sev.icon
             const isNew = ev.ts > enterTs
@@ -463,7 +465,7 @@ function AlertsList({ alertsQuery, confirmClear, setConfirmClear, total, enterTs
                                     {board.label}
                                   </span>
                                 )}
-                                {ev.name && <span className="text-xs text-secondary truncate max-w-[8rem] hover:text-foreground">{ev.name}</span>}
+                                {eventName && <span className="text-xs text-secondary truncate max-w-[8rem] hover:text-foreground">{eventName}</span>}
                               </button>
                             )
                           })()}
@@ -541,7 +543,7 @@ function AlertsList({ alertsQuery, confirmClear, setConfirmClear, total, enterTs
                                   {board.label}
                                 </span>
                               )}
-                              {ev.name && <span className="text-xs text-secondary truncate max-w-[8rem] hover:text-foreground">{ev.name}</span>}
+                              {eventName && <span className="text-xs text-secondary truncate max-w-[8rem] hover:text-foreground">{eventName}</span>}
                             </button>
                           )
                         })()}
@@ -753,7 +755,9 @@ function RulesList({ rulesQuery, onEdit }: {
     enabled: allSymbols.length > 0,
     staleTime: 300000,
   })
-  const symbolNames = namesQuery.data?.names ?? {}
+  const symbolNames = useMemo(() => Object.fromEntries(
+    allSymbols.map(symbol => [symbol, stockNameFor(symbol, namesQuery.data?.names[symbol])]),
+  ), [allSymbols, namesQuery.data])
 
   // 切股导航列表: 个股规则 (取第一个 symbol, 按展示顺序)
   const rulesNavItems = useMemo(
@@ -846,7 +850,7 @@ function RulesList({ rulesQuery, onEdit }: {
                     <button
                       onClick={() => setPreviewSymbol(r.symbols[0])}
                       className="inline-flex items-center gap-1 min-w-0 hover:bg-elevated/50 rounded px-0.5 transition-colors cursor-pointer"
-                      title={`查看 ${r.symbols[0]} 日K`}
+                      title={`查看 ${stockLabel(r.symbols[0], symbolNames[r.symbols[0]])} 日K`}
                     >
                       <span className="font-mono text-xs font-medium text-foreground hover:text-accent">{r.symbols[0]}</span>
                       {symbolNames[r.symbols[0]] && <span className="text-xs text-secondary truncate">{symbolNames[r.symbols[0]]}</span>}

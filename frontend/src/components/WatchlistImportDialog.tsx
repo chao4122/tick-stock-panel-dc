@@ -1,3 +1,4 @@
+import { stockNameFor } from '@/lib/stockNames'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { FileText, ImagePlus, Keyboard, Loader2, Plus, Upload, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -488,7 +489,7 @@ export function WatchlistImportDialog({
           <div className="flex-1 min-w-0">
             <div className="flex items-baseline gap-2">
               <span className="font-medium text-foreground truncate">
-                {c.name || (c.matched && sym ? sym : '未匹配')}
+                {stockNameFor(sym ?? c.code, c.name) || (c.matched ? '名称待同步' : '未匹配')}
               </span>
               <span className="text-[11px] text-muted tabular-nums shrink-0">
                 {c.code}

@@ -1,3 +1,4 @@
+import { stockNameFor } from '@/lib/stockNames'
 import { useState, type ReactNode } from 'react'
 import { Settings2, RadioTower, Star, ExternalLink } from 'lucide-react'
 import type { KlineRow, FinancialMetricRecord, QuoteFreshness } from '@/lib/api'
@@ -106,7 +107,7 @@ export function StockInfoBar({
   symbol,
   assetType,
   showIdentity = true,
-  name,
+  name: suppliedName,
   stockInfo,
   rows,
   fields,
@@ -119,6 +120,7 @@ export function StockInfoBar({
   watchlistPending,
   addedDate,
 }: Props) {
+  const displayName = stockNameFor(symbol, stockInfo?.name, suppliedName)
   // ext 标签展开状态：按 symbol::colId，切股/切字段时互不干扰
   const [expandedExt, setExpandedExt] = useState<Set<string>>(new Set())
 
@@ -146,7 +148,7 @@ export function StockInfoBar({
         {/* 首行 min-h-7 对齐完整态的 text-lg 价格行高, 加载中不整体变矮 */}
         <div className={`flex items-baseline gap-x-3 flex-wrap ${showIdentity ? 'min-h-7' : 'min-h-8'}`}>
           {showIdentity && <span className="text-foreground font-bold text-sm tracking-wide">{symbol}</span>}
-          {showIdentity && name && <span className="text-secondary font-medium">{name}</span>}
+          {showIdentity && displayName && <span className="text-secondary font-medium">{displayName}</span>}
           <QuoteFreshnessBadge freshness={freshness} />
           <span className="ml-auto self-center text-muted">
             <span className="inline-block h-2.5 w-2.5 animate-spin rounded-full border-[1.5px] border-current border-t-transparent" />
@@ -178,7 +180,6 @@ export function StockInfoBar({
     : null
   const turnoverRate = historical ? (latest.turnover_rate ?? estimatedTurnover) : estimatedTurnover
 
-  const displayName = stockInfo?.name ?? name ?? ''
   const extData = stockInfo?.ext ?? {}
 
   // 按指标 key 计算格式化值，无数据返回 null（渲染时跳过，与原行为一致）。

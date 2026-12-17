@@ -30,6 +30,7 @@ it.each(['up', 'down'] as const)('keeps names, stock navigation and the requeste
       { symbol: '002708.SZ', name: '', status, consecutive_limit_ups: 3 },
       { symbol: '600000.SH', name: '   ', status, consecutive_limit_ups: 3 },
       { symbol: '603706.SH', name: '东方环宇', status, consecutive_limit_ups: 3 },
+      { symbol: '999999.SZ', name: null, status, consecutive_limit_ups: 3 },
     ] }],
   })
   const host = document.createElement('div')
@@ -40,15 +41,15 @@ it.each(['up', 'down'] as const)('keeps names, stock navigation and the requeste
     await act(async () => root.render(<QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><LimitUpLadder /></MemoryRouter>
     </QueryClientProvider>))
-    expect(host.querySelectorAll('[title="名称数据缺失，请同步标的信息"]')).toHaveLength(3)
+    expect(host.querySelectorAll('[title="名称数据缺失，请同步标的信息"]')).toHaveLength(1)
     expect(host.textContent).toContain(direction === 'down' ? '连跌梯队' : '连板梯队')
     expect(storage.limitLadderDirection.get('up')).toBe('up')
-    expect(host.textContent).toContain('东方环宇')
+    for (const name of ['东方环宇', '亚玛顿', '光洋股份', '浦发银行']) expect(host.textContent).toContain(name)
     for (const code of ['002623', '002708', '600000', '603706']) expect(host.textContent).toContain(code)
     const card = [...host.querySelectorAll<HTMLElement>('[role=button]')].find(el => el.textContent?.includes('002623'))!
     await act(async () => card.click())
     expect(host.querySelector('[data-preview]')?.getAttribute('data-preview')).toBe('002623.SZ')
-    expect(host.querySelector('[data-preview]')?.textContent).toBe('')
+    expect(host.querySelector('[data-preview]')?.textContent).toBe('亚玛顿')
   } finally {
     await act(async () => root.unmount())
     client.clear()

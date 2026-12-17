@@ -1,3 +1,4 @@
+import { stockNameFor } from '@/lib/stockNames'
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence } from 'framer-motion'
@@ -172,7 +173,7 @@ function enrichStock(stock: StockRow, marketMap: Map<string, MarketSnapshotRow>)
   return {
     ...merged,
     symbol: String(merged.symbol ?? stock.symbol ?? stock.code ?? ''),
-    name: merged.name ?? String(stock.name ?? stock['股票简称'] ?? ''),
+    name: stockNameFor(merged.symbol ?? stock.symbol ?? stock.code, merged.name, stock.name, stock['股票简称']),
     leaderScore: ls.score,
     leaderParts: ls.parts,
   }
@@ -867,7 +868,7 @@ function LeaderStage({ stocks, onStockClick, activeSymbol }: { stocks: EnrichedS
               <span className={cn('text-[10px] font-medium', idx === 0 ? 'text-amber-300' : 'text-muted')}>{idx === 0 ? '主龙头' : `辅龙 ${idx}`}</span>
               <span className="font-mono text-[11px] text-amber-300">{stock.leaderScore.toFixed(0)}</span>
             </div>
-            <div className="mt-2 truncate text-sm font-medium text-foreground">{stock.name || stock.symbol}</div>
+            <div className="mt-2 truncate text-sm font-medium text-foreground">{stock.name || '名称待同步'}</div>
             <div className="mt-0.5 flex items-center justify-between text-[11px]">
               <span className="font-mono text-muted">{stock.symbol}</span>
               <span className={cn('font-mono', priceColorClass(stock.change_pct))}>{stock.change_pct != null ? fmtPct(stock.change_pct) : '—'}</span>

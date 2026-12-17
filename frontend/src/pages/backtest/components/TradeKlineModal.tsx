@@ -1,3 +1,4 @@
+import { stockNameFor, stockLabel } from '@/lib/stockNames'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -218,7 +219,7 @@ export function TradeKlineModal({ trade, config, minuteStrategy, assetType, pric
           <motion.div
             role="dialog"
             aria-modal="true"
-            aria-label={`${trade.symbol} ${trade.name || ''} 交易回放`}
+            aria-label={`${stockLabel(trade.symbol, trade.name)} 交易回放`}
             initial={{ opacity: 0, scale: 0.95, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97, y: 8 }}
@@ -229,7 +230,7 @@ export function TradeKlineModal({ trade, config, minuteStrategy, assetType, pric
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="font-mono text-sm font-semibold text-foreground">{trade.symbol}</span>
-                  <span className="truncate text-sm text-foreground">{trade.name || '交易回放'}</span>
+                  <span className="truncate text-sm text-foreground">{stockNameFor(trade.symbol, trade.name) || '交易回放'}</span>
                   <span className="rounded border border-accent/30 bg-accent/10 px-1.5 py-0.5 text-[10px] text-accent">交易回放</span>
 
                   {isSnapshotRun && <span className="text-xs text-secondary">图表使用当前工作区行情</span>}

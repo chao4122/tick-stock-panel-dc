@@ -1,3 +1,4 @@
+import { stockLabel } from '@/lib/stockNames'
 import { useEffect, useId, useState } from 'react'
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -21,7 +22,7 @@ const taskTimeOptions: Intl.DateTimeFormatOptions = {
 }
 
 function sourceFailureMessage(issue: RepositorySourceIssue) {
-  const subject = `${issue.trading_date} 的 ${issue.symbol}`
+  const subject = `${issue.trading_date} 的 ${stockLabel(issue.symbol)}`
   if (issue.field === 'ex_factor') {
     return `${subject} 原始除权比率超出可保存精度。展开尝试记录可定位源文件和行号，核实来源后请重新预检。`
   }
@@ -55,7 +56,7 @@ function SourceIssues({ issues }: { issues: RepositorySourceIssue[] }) {
     <ul aria-label="源数据问题" className="space-y-1 text-secondary">
       {Array.from(rows, ([key, fields]) => (
         <li key={key} className="break-words">
-          {fields[0].trading_date} · {fields[0].symbol} · 第 {fields[0].row_number} 行
+          {fields[0].trading_date} · {stockLabel(fields[0].symbol)} · 第 {fields[0].row_number} 行
           <ul>
             {fields.map((issue) => (
               <li key={issue.field}><code>{issue.field}</code>，{reasons[issue.reason]}</li>
@@ -363,7 +364,7 @@ export function JobDetail({
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-btn border border-border bg-base/45 px-2.5 py-1.5">
                   <div className="min-w-0 sm:flex sm:flex-wrap sm:items-baseline sm:gap-x-3">
                     <p className="break-words font-semibold tabular-nums">
-                      {backtestScope.symbols.slice(0, 2).join('、')}
+                      {backtestScope.symbols.slice(0, 2).map(s => stockLabel(s)).join('、')}
                       {backtestScope.symbols.length > 2 && ` 等 ${backtestScope.symbols.length} 只股票`}
                     </p>
                     <p className="text-xs tabular-nums text-secondary">

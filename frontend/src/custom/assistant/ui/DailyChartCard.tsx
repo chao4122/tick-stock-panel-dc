@@ -4,6 +4,7 @@
  * 数据来自工具流(tool_result.charts), 是工具真实返回的序列而非模型生成,
  * 符合本模块"结果可核对"铁律; 配色沿用 A 股口径: 涨红跌绿(仅用于价格/K线)。
  */
+import { stockNameFor, stockLabel } from '@/lib/stockNames'
 import { memo, type ReactNode } from 'react'
 import type { AssistantChart } from '../client'
 
@@ -19,10 +20,11 @@ function gradId(chart: AssistantChart): string {
 }
 
 function titleOf(chart: AssistantChart): ReactNode {
+  const name = stockNameFor(chart.symbol, chart.name)
   return (
     <>
-      {chart.name || chart.symbol}
-      {chart.name ? <span className="ml-1.5 font-mono text-muted">{chart.symbol}</span> : null}
+      {name || chart.symbol}
+      {name ? <span className="ml-1.5 font-mono text-muted">{chart.symbol}</span> : null}
       <span className="ml-1.5 text-muted">· {chart.kind === 'daily_kline' ? '日K' : '分时'}</span>
     </>
   )
@@ -106,7 +108,7 @@ function KlineCard({ chart }: { chart: Extract<AssistantChart, { kind: 'daily_kl
           </span>
         </>
       }
-      ariaLabel={`${chart.name || chart.symbol} 近 ${n} 个交易日日K`}
+      ariaLabel={`${stockLabel(chart.symbol, chart.name)} 近 ${n} 个交易日日K`}
     >
       {volumes.map((v, i) => {
         const bullBar = closes[i] >= opens[i]
@@ -187,7 +189,7 @@ function IntradayCard({ chart }: { chart: Extract<AssistantChart, { kind: 'intra
           </span>
         </>
       }
-      ariaLabel={`${chart.name || chart.symbol} 当日分时走势`}
+      ariaLabel={`${stockLabel(chart.symbol, chart.name)} 当日分时走势`}
     >
       {baseline != null && (
         <line

@@ -1,3 +1,4 @@
+import { stockNameFor } from '@/lib/stockNames'
 import { useEffect, useMemo, useRef } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { X } from 'lucide-react'
@@ -60,7 +61,8 @@ export function PicksSymbolKlineModal({ symbol, result, periodStart, periodEnd, 
       name: trades.find(t => t.name)?.name ?? '',
     }
   }, [symbol, result])
-  const { trades, stat, name } = view
+  const { trades, stat } = view
+  const name = stockNameFor(symbol, view.name)
 
   const markers = useMemo<ChartMarker[]>(() => {
     type Agg = { count: number; lo: number; hi: number }

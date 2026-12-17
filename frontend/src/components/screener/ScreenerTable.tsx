@@ -5,6 +5,7 @@
  * 策略页特有的单元格内容：symbol 列（含加自选按钮 + 失效行灰显）、strategies、
  * score、signals、candle、ext 列。其余纯数据列（价格/指标/财务…）交给共享原语。
  */
+import { stockNameFor } from '@/lib/stockNames'
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { Check, Plus, Eye, EyeOff, RefreshCw, ListCollapse, ListTree } from 'lucide-react'
 import type { KlineRow, MinuteKlineRow } from '@/lib/api'
@@ -288,13 +289,14 @@ export function ScreenerTable({
     switch (key) {
       case 'symbol': {
         const board = boardTag(r.symbol)
+        const name = stockNameFor(r.symbol, r.name)
         const inWatchlist = watchlistSet.has(r.symbol)
         return (
           <td key={col.id} className="px-4 py-2">
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => onPreview(r.symbol, r.name ?? '', toNavItems(rows))}
+                onClick={() => onPreview(r.symbol, name, toNavItems(rows))}
                 className={`flex items-center gap-2 text-left ${isExpired ? 'cursor-default' : ''}`}
               >
                 {board ? (
@@ -307,9 +309,9 @@ export function ScreenerTable({
                 <span className="font-mono text-secondary group-hover:text-accent transition-colors duration-150 leading-snug">
                   {r.symbol}
                 </span>
-                {r.name && (
+                {name && (
                   <span className="text-[11px] text-muted truncate group-hover:text-secondary transition-colors duration-150 leading-snug">
-                    {r.name}
+                    {name}
                   </span>
                 )}
               </button>

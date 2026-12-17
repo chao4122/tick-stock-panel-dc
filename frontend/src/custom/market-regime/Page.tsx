@@ -7,6 +7,7 @@
  * 时间范围: 1年(250交易日) / 2年(500) / 自定义(1~1000天) / 全部(走日期范围)。
  * 沿用全站主题与状态语义色, 按当前判断、驱动指标、历史验证组织信息。
  */
+import { stockLabel } from '@/lib/stockNames'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -557,7 +558,7 @@ export function Regime() {
                       <div className="flex flex-wrap gap-1">
                         {seg.top_mainlines.length > 0 ? seg.top_mainlines.map(m => (
                           <span key={m.member} className="regime-history-tag"
-                            title={`top5 ${m.top5_days} 天 · 最高 ${m.max_boards} 板 · 龙头 ${m.leader_symbol}`}>
+                            title={`top5 ${m.top5_days} 天 · 最高 ${m.max_boards} 板 · 龙头 ${stockLabel(m.leader_symbol)}`}>
                             {m.member}<span className="ml-1 font-mono opacity-70">{m.top5_days}d</span>
                           </span>
                         )) : <span className="text-[11px] text-muted">—</span>}

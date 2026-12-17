@@ -1,3 +1,4 @@
+import { stockNameFor, stockLabel } from '@/lib/stockNames'
 import { useState, useMemo, useEffect, useRef, useCallback, useId, memo, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -459,7 +460,7 @@ function DailyTradeChip({ trade, side, strategyName, onClick, signalNames, activ
         }`}>
           {isBuy ? '买' : '卖'}
         </span>
-        <span className="min-w-0 flex-1 truncate text-foreground">{trade.name || trade.symbol}</span>
+        <span className="min-w-0 flex-1 truncate text-foreground">{stockNameFor(trade.symbol, trade.name) || '名称待同步'}</span>
         {tag && <span className={`shrink-0 rounded px-1 text-[9px] font-medium ${isBuy ? 'bg-accent/20 text-accent' : 'bg-elevated text-secondary'}`}>{tag}</span>}
       </span>
       <span className="flex items-center justify-between gap-2 text-muted">
@@ -929,7 +930,7 @@ function StockPoolPicker({ value, onChange, assetType = 'stock' }: { value: stri
                     className={`flex w-full items-center gap-2 px-3 py-2 text-left text-xs transition-colors ${added ? 'cursor-default text-muted' : 'text-foreground hover:bg-elevated'}`}
                   >
                     <span className="w-[78px] shrink-0 font-mono">{r.symbol}</span>
-                    <span className="min-w-0 flex-1 truncate text-secondary">{r.name}</span>
+                    <span className="min-w-0 flex-1 truncate text-secondary">{stockNameFor(r.symbol, r.name)}</span>
                     {(() => {
                       const b = boardBadge(r.symbol)
                       return b && (
@@ -981,7 +982,7 @@ function StockPoolPicker({ value, onChange, assetType = 'stock' }: { value: stri
         {symbols.length === 0 ? (
           <span className="text-[11px] text-muted">默认全市场回测，由基础过滤和策略条件筛选。</span>
         ) : symbols.map(symbol => {
-          const name = symbolNames[symbol]
+          const name = stockNameFor(symbol, symbolNames[symbol])
           return (
           <span key={symbol} className="inline-flex items-center gap-1 rounded-btn border border-accent/30 bg-accent/10 px-2 py-1 text-[10px] text-accent">
             <span className="font-mono">{symbol}</span>
@@ -1524,7 +1525,7 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed, snapshotInput 
     lines.push('', '# 交易明细',
       'symbol,name,entry_date,entry_price,exit_date,exit_price,pnl_pct,duration,exit_reason,shares,entry_value,exit_value,pnl_amount')
     for (const t of result.trades ?? []) {
-      lines.push([t.symbol, t.name ?? '', t.entry_date, num(t.entry_price), t.exit_date,
+      lines.push([t.symbol, stockNameFor(t.symbol, t.name), t.entry_date, num(t.entry_price), t.exit_date,
         num(t.exit_price), num(t.pnl_pct), num(t.duration), t.exit_reason ?? '',
         num(t.shares), num(t.entry_value), num(t.exit_value), num(t.pnl_amount)].map(csvEsc).join(','))
     }
@@ -1908,7 +1909,7 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed, snapshotInput 
             <p className="mt-0.5 text-[11px] text-secondary">{snapshotInput.symbols.length} 只股票 · 前复权</p>
             <details className="mt-1.5 text-[11px] text-secondary">
               <summary className="cursor-pointer hover:text-foreground">查看标的</summary>
-              <p className="mt-1 break-words font-mono text-[10px] text-muted">{snapshotInput.symbols.join('、')}</p>
+              <p className="mt-1 break-words font-mono text-[10px] text-muted">{snapshotInput.symbols.map(s => stockLabel(s)).join('、')}</p>
             </details>
             <p className="mt-1.5 text-[11px] leading-4 text-muted">
               预热和成交使用快照内日线，启用字段随本次回测固定。
@@ -3197,7 +3198,7 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed, snapshotInput 
                           >
                             <td className="px-4 py-2.5">
                               <div className="font-medium text-foreground transition-colors group-hover:text-accent">
-                                {t.name || t.symbol}
+                                {stockNameFor(t.symbol, t.name) || '名称待同步'}
                               </div>
                               <div className="mt-0.5 font-mono text-[11px] text-muted">{t.symbol}</div>
                             </td>
@@ -3306,7 +3307,7 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed, snapshotInput 
                         >
                           <td className="px-4 py-2">
                             <div className="font-medium text-foreground transition-colors group-hover:text-accent">
-                              {symbolNames[r.symbol] || r.symbol}
+                              {stockNameFor(r.symbol, symbolNames[r.symbol]) || '名称待同步'}
                             </div>
                             <div className="mt-0.5 font-mono text-[11px] text-muted">{r.symbol}</div>
                           </td>

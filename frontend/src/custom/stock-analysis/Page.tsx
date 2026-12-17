@@ -1,3 +1,4 @@
+import { stockNameFor } from '@/lib/stockNames'
 import { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Sparkles, LineChart, History as HistoryIcon, Loader2, ExternalLink, Bell, AlertTriangle } from 'lucide-react'
@@ -102,7 +103,7 @@ export function StockAnalysis() {
                 title="查看个股日 K 详情"
                 className="group flex items-center gap-2 text-sm rounded-md px-1.5 py-0.5 -mx-1.5 hover:bg-elevated transition-colors"
               >
-                <span className="text-foreground font-medium group-hover:text-sky-300 transition-colors">{name || symbol}</span>
+                <span className="text-foreground font-medium group-hover:text-sky-300 transition-colors">{stockNameFor(symbol, name) || '名称待同步'}</span>
                 <span className="text-[10px] font-mono text-muted">{symbol}</span>
                 <ExternalLink className="h-3 w-3 text-muted opacity-0 group-hover:opacity-100 transition-opacity" />
               </button>
@@ -292,7 +293,7 @@ function HistorySidebar() {
                     className="flex-1 text-left min-w-0"
                   >
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="text-xs font-medium text-foreground truncate">{r.name || r.symbol}</span>
+                      <span className="text-xs font-medium text-foreground truncate">{stockNameFor(r.symbol, r.name) || '名称待同步'}</span>
                       <span className="text-[10px] font-mono text-muted shrink-0">{r.symbol}</span>
                     </div>
                     <div className="mt-0.5 flex items-center gap-2 text-[10px] text-muted">

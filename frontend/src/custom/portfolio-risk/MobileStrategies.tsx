@@ -8,7 +8,10 @@ const groups = { all: '全部', trend: '趋势', reversal: '反弹', breakout: '
 type Group = keyof typeof groups
 
 export function useMobileStrategies(enabled: boolean) {
-  return useQuery({ queryKey: mobileKeys.selections, queryFn: mobileApi.selections, enabled, retry: false })
+  return useQuery({
+    queryKey: mobileKeys.selections, queryFn: mobileApi.selections, enabled,
+    refetchInterval: 30_000, retry: false,
+  })
 }
 
 export function PublishSelections() {
@@ -62,7 +65,7 @@ export default function MobileStrategies({ strategyId, onSelect, onAnalyze }: {
           <section className="pr-card">
             <h3>{current.name}</h3>
             {batch ? <><small>数据日 {batch.as_of} · PC 发布于 {mobileTime.format(new Date(batch.generated_at))}</small><p>{batch.rules}</p></>
-              : <p>PC 尚未发布此策略。</p>}
+              : <p>PC 尚未发布此策略。在 PC 端点击「计算并发布选股」后可查看。</p>}
           </section>
           {batch && (!batch.picks.length ? <p className="pr-card">本批次没有候选股票。</p> : batch.picks.map((pick, index) => (
             <details className="pr-card pr-mobile-signal" key={batch.batch_id + pick.symbol}>

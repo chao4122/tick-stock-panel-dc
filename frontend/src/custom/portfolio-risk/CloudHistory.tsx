@@ -130,7 +130,15 @@ function Trades({ trades }: { trades: StrategyBacktestTrade[] }) {
   )
 }
 
-function RunDetail({ summary, close }: { summary: CloudRunSummary; close: () => void }) {
+type NamedRunSummary = CloudRunSummary & { strategy_name?: string | null }
+
+function strategyTitle(summary: NamedRunSummary, archivedName?: string) {
+  const name = [summary.strategy_name, archivedName]
+    .find(value => typeof value === 'string' && /[\u3400-\u9fff]/.test(value))
+  return name?.trim() || (summary.strategy_id === 'custom_swing_ma20_v1' ? '波段基准策略' : '自定义策略')
+}
+
+function RunDetail({ summary, close }: { summary: NamedRunSummary; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const returnButton = useRef<HTMLButtonElement>(null)
   const title = useId()
@@ -171,7 +179,7 @@ function RunDetail({ summary, close }: { summary: CloudRunSummary; close: () => 
       </header>
       <div className="pr-stack pr-run-content">
         <section className="pr-card">
-          <h2>{run?.strategy_info?.name || (summary.strategy_id === 'custom_swing_ma20_v1' ? '波段基准策略' : summary.strategy_id)}</h2>
+          <h2>{strategyTitle(summary, run?.strategy_info?.name)}</h2>
           <small className="pr-run-meta">{start && end ? start + ' 至 ' + end : dateTime(summary.created_at)} · {summary.run_id}</small>
           <div className="pr-run-score">
             <span>收益 {percent(summary.summary.total_return)}</span>
@@ -204,7 +212,7 @@ function RunDetail({ summary, close }: { summary: CloudRunSummary; close: () => 
 }
 
 export default function CloudHistory() {
-  const [selected, setSelected] = useState<CloudRunSummary | null>(null)
+  const [selected, setSelected] = useState<NamedRunSummary | null>(null)
   const history = useQuery({
     queryKey: QK.portfolioRiskRuns, queryFn: riskApi.history,
     refetchInterval: 15000, retry: false, networkMode: 'always',
@@ -219,7 +227,7 @@ export default function CloudHistory() {
         : history.data.runs.map(run => (
           <button type="button" key={run.run_id} className="pr-run-link" aria-haspopup="dialog" onClick={() => setSelected(run)}>
             <span>
-              <strong>{run.strategy_id === 'custom_swing_ma20_v1' ? '波段基准策略' : run.strategy_id}</strong>
+              <strong>{strategyTitle(run)}</strong>
               <span className="pr-run-score">
                 <span>收益 {percent(run.summary.total_return)}</span>
                 <span>回撤 {percent(run.summary.max_drawdown)}</span>

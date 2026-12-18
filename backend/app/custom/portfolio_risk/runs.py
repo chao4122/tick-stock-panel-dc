@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from starlette.concurrency import run_in_threadpool
 
 from .client import ROOT
+from .mobile_selection import CATALOG
 from .shared import digest, encode, local, revision, transaction
 
 
@@ -77,15 +78,22 @@ def routes(cloud: bool):
             return remote.call(ROOT + "/runs") if remote else {"runs": []}
         with transaction() as cur:
             cur.execute(
-                "SELECT run_id,strategy_id,summary,created_at FROM tsp_backtest_run "
-                "WHERE portfolio_id=1 ORDER BY created_at DESC LIMIT 30"
+                "SELECT run_id,strategy_id,summary,created_at,"
+                "CASE WHEN strategy_id IN %s THEN NULL "
+                "ELSE JSON_UNQUOTE(JSON_EXTRACT(payload,'$.strategy_info.name')) END AS archived_name "
+                "FROM tsp_backtest_run WHERE portfolio_id=1 ORDER BY created_at DESC LIMIT 30",
+                (tuple(CATALOG),),
             )
-            return {
-                "runs": [
-                    {**r, "created_at": local(r["created_at"]), "summary": json.loads(r["summary"])}
-                    for r in cur.fetchall()
-                ]
-            }
+            history = []
+            for row in cur.fetchall():
+                strategy = CATALOG.get(row["strategy_id"])
+                archived_name = row.pop("archived_name")
+                name = archived_name.strip() if isinstance(archived_name, str) else ""
+                history.append({
+                    **row, "created_at": local(row["created_at"]), "summary": json.loads(row["summary"]),
+                    "strategy_name": strategy[0] if strategy else (name or None),
+                })
+            return {"runs": history}
 
     @router.get("/runs/{run_id}")
     def result(run_id: str, request: Request, response: Response):

@@ -35,6 +35,7 @@ let root: Root
 let host: HTMLDivElement
 let client: QueryClient
 let response: unknown
+let listing: unknown[]
 let failed: boolean
 let fetchMock: ReturnType<typeof vi.fn>
 
@@ -49,9 +50,10 @@ beforeEach(() => {
   root = createRoot(host)
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   response = archived
+  listing = [first]
   failed = false
   fetchMock = vi.fn(async (url: string) => {
-    if (url === path) return json({ runs: [first] })
+    if (url === path) return json({ runs: listing })
     if (url === path + '/' + first.run_id) return failed ? json({ detail: '暂时不可用' }, 503) : json(response)
     return json({}, 404)
   })
@@ -88,11 +90,11 @@ function button(label: string) {
   return target
 }
 
-async function load() {
+async function load(label = '波段基准策略') {
   await act(async () => {
     root.render(<QueryClientProvider client={client}><CloudHistory /></QueryClientProvider>)
   })
-  await until(() => expect(button('波段基准策略')).toBeTruthy())
+  await until(() => expect(button(label)).toBeTruthy())
 }
 
 it('按点击的编号读取已归档曲线和成交，支持分页并返回记录', async () => {
@@ -122,4 +124,25 @@ it('详情请求失败可以重试，也能打开只归档摘要的旧结果', a
   failed = false
   await act(async () => button('重试').click())
   await until(() => expect(host.textContent).toContain('此回测未保存成交明细'))
+})
+
+it('列表和详情使用同一个中文策略名称，保留回测编号', async () => {
+  const id = 'research_double_golden_5_20_v1'
+  listing = [{ ...first, strategy_id: id, strategy_name: '当日双金叉' }]
+  response = { ...archived, strategy_info: { name: '均线与 MACD 同日双金叉（实验定义）' } }
+  await load('当日双金叉')
+  expect(button('当日双金叉').textContent).toContain(first.run_id)
+  expect(host.textContent).not.toContain(id)
+  await act(async () => button('当日双金叉').click())
+  await until(() => expect(host.textContent).toContain('2 个净值点，2 个回撤点'))
+  expect(host.querySelector('.pr-run-content h2')?.textContent).toBe('当日双金叉')
+})
+
+it('仅有内部编号的旧档以自定义策略显示', async () => {
+  listing = [{ ...first, strategy_id: 'legacy_custom_id', strategy_name: 'legacy_custom_id' }]
+  response = { ...archived, strategy_info: { name: 'legacy_custom_id' } }
+  await load('自定义策略')
+  await act(async () => button('自定义策略').click())
+  await until(() => expect(host.textContent).toContain('2 个净值点，2 个回撤点'))
+  expect(host.textContent).not.toContain('legacy_custom_id')
 })

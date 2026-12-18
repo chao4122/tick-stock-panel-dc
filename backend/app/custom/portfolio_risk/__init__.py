@@ -95,6 +95,27 @@ def create_router(cloud: bool = False):
 
     if not cloud:
 
+        @router.post("/selections/publish")
+        def publish_selections(request: Request):
+            from .mobile_screen import build_publication
+            from .mobile_selection import CATALOG
+
+            worker = service(request)
+            repo = getattr(request.app.state, "repo", None)
+            if not isinstance(worker, CloudClient) or repo is None:
+                raise HTTPException(503, "请使用已连接云端的 PC 工作台")
+            if not write_lock.acquire(blocking=False):
+                raise HTTPException(409, "请等待本地计算完成")
+            try:
+                batch, failures = build_publication(repo, cn_now())
+                result = worker.call("/api/custom/portfolio-risk/selections", "POST", batch.model_dump(mode="json"))
+                return {"as_of": batch.as_of, "failures": failures, **result,
+                        "labels": {sid: name for sid, (name, _) in CATALOG.items()}}
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from None
+            finally:
+                write_lock.release()
+
         @router.post("/baseline/{run_id}")
         def baseline(request: Request, run_id: str):
             from .research import attach_baseline
@@ -288,6 +309,10 @@ def create_router(cloud: bool = False):
     from .runs import routes
 
     router.include_router(routes(cloud))
+    if cloud:
+        from .mobile_routes import mobile_routes
+
+        router.include_router(mobile_routes())
     return router
 
 

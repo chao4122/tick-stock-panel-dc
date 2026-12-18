@@ -9,12 +9,14 @@ import {
   Check,
   ChevronRight,
   Download,
+  ListFilter,
   FileUp,
   LogOut,
   Pencil,
   Plus,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react'
@@ -27,7 +29,11 @@ import MarketPanel from './MarketPanel'
 import CloudHistory from './CloudHistory'
 import StockField from './StockField'
 import { stockDirectory } from './stockDirectory'
+import MobileSignals, { useMobileSignals } from './MobileSignals'
+import MobileStrategies, { PublishSelections } from './MobileStrategies'
+import MobileAI, { type AnalysisTarget } from './MobileAI'
 import './risk.css'
+import './mobile.css'
 
 const dateCN = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
 const fmt = (n?: number | null, digits = 2) => (n == null ? '—' : n.toFixed(digits))
@@ -38,7 +44,7 @@ const tabs = ['持仓监控', '事件记录', '盘后研究']
 const priority = new Set(['warn', 'confirmed', 'stop', 'wait', 'target'])
 const errorText = (error: unknown) => (error instanceof Error ? error.message : '请求失败，请重试')
 
-function HoldingCard({ row, edit }: { row: Row; edit?: () => void }) {
+function HoldingCard({ row, edit, analyze }: { row: Row; edit?: () => void; analyze?: () => void }) {
   const { lot, state } = row
   const name = stockNameFor(lot.symbol, row.name)
   return (
@@ -79,6 +85,7 @@ function HoldingCard({ row, edit }: { row: Row; edit?: () => void }) {
       <p className="pr-callout">
         {row.note} {row.restricted && ' 当日买入份额不可卖。'}
       </p>
+      {analyze && <button className="pr-ghost" onClick={analyze}><Sparkles size={15} /> AI 解读持仓</button>}
       <details>
         <summary>
           查看依据 <span>{clock(row.as_of)}</span>
@@ -541,6 +548,8 @@ export default function Page({ standalone = false }: { standalone?: boolean }) {
   const [tab, setTab] = useState(0)
   const [practice, setPractice] = useState(false)
   const [editing, edit] = useState<Lot | null | undefined>()
+  const [strategyId, setStrategyId] = useState('')
+  const [analysisTarget, setAnalysisTarget] = useState<AnalysisTarget | null>(null)
   const query = useQuery({
     queryKey: QK.portfolioRisk,
     queryFn: riskApi.overview,
@@ -554,6 +563,8 @@ export default function Page({ standalone = false }: { standalone?: boolean }) {
     void query.refetch()
   }
   const data = query.data
+  const mobile = Boolean(standalone && data?.mode === 'cloud' && data.storage === 'mysql')
+  const signals = useMobileSignals(mobile)
   if (query.error instanceof ApiError && query.error.status === 401) return <Login retry={reload} />
   const awaitingFreshData = query.isFetching && Date.now() - query.dataUpdatedAt > 30_000
   if (query.isError || !data || awaitingFreshData)
@@ -576,20 +587,25 @@ export default function Page({ standalone = false }: { standalone?: boolean }) {
   const review = data.rows.filter((r) => priority.has(r.state)).length
   const covered = data.rows.length - missing
   const local = data.mode === 'local'
+  const unread = signals.data?.signals.filter((signal) => !signal.read).length ?? 0
+  const analyze = (target: AnalysisTarget) => {
+    setAnalysisTarget(target)
+    setTab(3)
+  }
   const reset = () => {
     setPractice(false)
     setTab(0)
   }
   return (
-    <div className={'pr-wrap' + (standalone ? ' pr-full' : '')}>
+    <div className={'pr-wrap' + (standalone ? ' pr-full' : '') + (mobile ? ' pr-mobile' : '')}>
       <main className="pr-main">
-        <header className="pr-line">
+        <header className={'pr-line' + (mobile ? ' pr-mobile-top' : '')}>
           <div className="pr-inline">
             <span className="pr-mark">
               <ShieldCheck size={24} />
             </span>
             <div>
-              <h1>持仓风控</h1>
+              <h1>{mobile ? 'TSP 看板' : '持仓风控'}</h1>
               {!standalone && (
                 <small>TSP · {data.storage === 'mysql' ? '云端共享 · 1.4' : local ? '本地研究' : '云端监控'}</small>
               )}
@@ -620,16 +636,17 @@ export default function Page({ standalone = false }: { standalone?: boolean }) {
             )}
             <button
               className="pr-action"
+              aria-label={mobile ? '登记持仓' : undefined}
               onClick={() => {
                 reset()
                 edit(null)
               }}
             >
-              <Plus size={17} /> 登记持仓
+              <Plus size={17} /> {mobile ? '登记' : '登记持仓'}
             </button>
           </div>
         </header>
-        <section className="pr-summary">
+        {(!mobile || tab === 0) && <section className="pr-summary">
           <div className="pr-line">
             <span>风险概览</span>
             <span>{data.checked_at ? clock(data.checked_at).slice(5) : '等待更新'} 北京时间</span>
@@ -664,10 +681,17 @@ export default function Page({ standalone = false }: { standalone?: boolean }) {
               {practice ? '返回持仓' : '预警演练'} <ChevronRight size={15} />
             </button>
           </div>
-        </section>
-        {data.issue && <p role="alert">{data.issue}</p>}
-        <nav>
-          {tabs.map((t, i) => (
+        </section>}
+        {mobile && tab === 0 && (
+          <button className="pr-outline pr-mobile-shortcut" onClick={() => setTab(2)}><Bell size={16} />
+            信号提醒 {unread > 0 ? '· ' + unread + ' 条未读' : ''}<ChevronRight size={15} />
+          </button>
+        )}
+        {data.issue && (!mobile || tab === 0) && <p role="alert">{data.issue}</p>}
+        <nav className={mobile ? 'pr-mobile-nav' : undefined} aria-label={mobile ? '手机看板' : '持仓风控'}>
+          {(mobile ? ['持仓预警', '策略选股', '信号提醒', 'AI 分析'] : tabs).map((t, i) => {
+            const Icon = [ShieldCheck, ListFilter, Bell, Sparkles][i]
+            return (
             <button
               key={t}
               aria-pressed={i === tab}
@@ -676,9 +700,11 @@ export default function Page({ standalone = false }: { standalone?: boolean }) {
                 setTab(i)
               }}
             >
-              {t}
+              {mobile && <Icon size={17} aria-hidden="true" />}
+              <span>{t}</span>
+              {mobile && i === 2 && unread > 0 && <span className="pr-mobile-count" aria-label={unread + ' 条未读'}>{unread}</span>}
             </button>
-          ))}
+          )})}
         </nav>
         {tab === 0 &&
           (practice ? (
@@ -686,7 +712,8 @@ export default function Page({ standalone = false }: { standalone?: boolean }) {
           ) : data.rows.length ? (
             <div className="pr-stack">
               {data.rows.map((row) => (
-                <HoldingCard key={row.lot.id} row={row} edit={() => edit(row.lot)} />
+                <HoldingCard key={row.lot.id} row={row} edit={() => edit(row.lot)}
+                  analyze={mobile ? () => analyze({ symbol: row.lot.symbol }) : undefined} />
               ))}
             </div>
           ) : (
@@ -710,7 +737,12 @@ export default function Page({ standalone = false }: { standalone?: boolean }) {
               </button>
             </section>
           ))}
-        {tab === 1 && (
+        {mobile && tab === 1 && <MobileStrategies strategyId={strategyId} onSelect={setStrategyId}
+          onAnalyze={(symbol, id, batchId) => analyze({ symbol, strategyId: id, batchId })} />}
+        {mobile && tab === 2 && <MobileSignals onAnalyze={(symbol, signalId) => analyze({ symbol, signalId })}
+          onStrategy={(id) => { setStrategyId(id); setTab(1) }} />}
+        {mobile && tab === 3 && <MobileAI target={analysisTarget} holdings={data.rows} />}
+        {!mobile && tab === 1 && (
           <section className="pr-card">
             <div className="pr-line">
               <h2>最近事件</h2>
@@ -734,11 +766,12 @@ export default function Page({ standalone = false }: { standalone?: boolean }) {
             ))}
           </section>
         )}
-        {tab === 2 && <Research data={data} refresh={reload} />}
-        {tab === 2 && data.storage === 'mysql' && <CloudHistory />}
-        <footer>
+        {!mobile && tab === 2 && data.storage === 'mysql' && local && <PublishSelections />}
+        {!mobile && tab === 2 && <Research data={data} refresh={reload} />}
+        {!mobile && tab === 2 && data.storage === 'mysql' && <CloudHistory />}
+        {!mobile && <footer>
           仅供个人复核 · 不自动交易{data.storage === 'mysql' ? ' · 持仓和研究摘要存储在云端' : local ? ' · 研究数据保存在本机' : ' · 使用原始日线，除权后请重新核对'}
-        </footer>
+        </footer>}
       </main>
       {editing !== undefined && (
         <Editor

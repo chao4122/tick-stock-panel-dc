@@ -97,6 +97,8 @@ class Signal:
 def read_index(root, dates):
     import polars as pl
 
+    from app.parquet import scan_daily_parquet
+
     files = [root / "kline_index_daily" / ("date=" + d.isoformat()) / "part.parquet" for d in dates]
 
     def fingerprint():
@@ -104,7 +106,7 @@ def read_index(root, dates):
 
     before = fingerprint()
     data = (
-        pl.scan_parquet(files, hive_partitioning=False)
+        scan_daily_parquet(files, hive_partitioning=False)
         .filter(pl.col("symbol") == INDEX)
         .select("date", "close")
         .sort("date")

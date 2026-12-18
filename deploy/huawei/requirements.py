@@ -16,6 +16,7 @@ pending = [
     "pydantic-settings",
     "python-multipart",
     "httpx",
+    "openai",
     "pyyaml",
     "tivelo-backtest",
     "tzdata",

@@ -367,7 +367,7 @@ def run(frame, now, digest):
 def read_history(root, as_of, now):
     import polars as pl
 
-    from app.parquet import scan_enriched_parquet
+    from app.parquet import scan_daily_parquet, scan_enriched_parquet
 
     files = sorted(
         p
@@ -394,7 +394,7 @@ def read_history(root, as_of, now):
         "amount",
         "quote_ts",
     )
-    prices = pl.scan_parquet(raw, hive_partitioning=False).select(
+    prices = scan_daily_parquet(raw, hive_partitioning=False).select(
         "symbol", "date", pl.col("open").alias("raw_open"), pl.col("close").alias("reference")
     )
     frame = panel.join(prices, on=["symbol", "date"], how="left", validate="1:1").collect()

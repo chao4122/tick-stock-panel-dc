@@ -38,6 +38,9 @@ build() {
   fi
 }
 database() { compose up -d --wait --wait-timeout 180 db; }
+mobile_schema() {
+  compose exec -T db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot tsp' < "$d/mobile-schema.sql"
+}
 start() { compose up -d --wait --wait-timeout 180 risk gateway; compose ps; }
 backup() {
   dir="$HOME/tsp-private-backups"
@@ -54,6 +57,7 @@ case "$1" in
     build
     compose pull gateway
     database
+    mobile_schema
     compose run --rm -T --no-deps risk python -m app.custom.portfolio_risk.migrate
     echo "演练完成，原服务仍运行。请核对批次数，再停旧服务。" ;;
   migrate)
@@ -62,6 +66,7 @@ case "$1" in
     busy=$(docker ps -q --filter "volume=$vol")
     [ -z "$busy" ] || fail "原数据卷仍有服务运行。请先停旧 risk。"
     database
+    mobile_schema
     dir="$HOME/tsp-private-backups"
     mkdir -p "$dir"
     file=$(mktemp "$dir/v13-$(date +%Y%m%d-%H%M%S)-XXXXXX")
@@ -82,5 +87,7 @@ case "$1" in
     exec sh deploy/huawei/git.sh activate ;;
   activate)
     build
+    database
+    mobile_schema
     start ;;
 esac

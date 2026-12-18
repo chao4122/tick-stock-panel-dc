@@ -1,0 +1,126 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Settings2, Sparkles } from 'lucide-react'
+import { stockLabel } from '@/lib/stockNames'
+import { mobileApi, mobileKeys, mobileError, type ModelDraft } from './mobileApi'
+import { useMobileStrategies } from './MobileStrategies'
+import type { Row } from './api'
+
+const topics = { risk: '风险体检', trend: '趋势观察', selection: '入选依据' } as const
+type Topic = keyof typeof topics
+export type AnalysisTarget = { symbol: string; strategyId?: string; batchId?: string; signalId?: string }
+
+function ModelForm({ close }: { close: () => void }) {
+  const client = useQueryClient()
+  const config = useQuery({ queryKey: mobileKeys.model, queryFn: mobileApi.model, retry: false })
+  const [draft, setDraft] = useState<ModelDraft | null>(null)
+  const test = useMutation({ mutationFn: mobileApi.testModel })
+  const save = useMutation({
+    mutationFn: mobileApi.saveModel,
+    onSuccess: (model) => {
+      client.setQueryData(mobileKeys.model, model)
+      close()
+    },
+  })
+  const fields = draft ?? { base_url: config.data?.base_url || '', model: config.data?.model || '', api_key: '' }
+  const valid = fields.base_url.trim() !== '' && fields.model.trim() !== ''
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    save.mutate({ ...fields, base_url: fields.base_url.trim(), model: fields.model.trim() })
+  }
+  return (
+    <form className="pr-card pr-stack" onSubmit={submit}>
+      <div className="pr-line"><h3>模型配置</h3><button type="button" className="pr-ghost" onClick={close}>关闭</button></div>
+      <small>OpenAI 兼容聊天接口。Key 保存在云端。</small>
+      {config.isError && <p role="alert">{mobileError(config.error)}</p>}
+      {config.isPending && <small>正在读取配置…</small>}
+      <label className="pr-mobile-field">接口地址
+        <input type="url" required maxLength={250} value={fields.base_url} placeholder="https://api.openai.com/v1"
+          onChange={(event) => { test.reset(); setDraft({ ...fields, base_url: event.target.value }) }} />
+      </label>
+      <label className="pr-mobile-field">模型 ID
+        <input required maxLength={100} value={fields.model} onChange={(event) => { test.reset(); setDraft({ ...fields, model: event.target.value }) }} />
+      </label>
+      <label className="pr-mobile-field">API Key
+        <input autoComplete="off" type="password" maxLength={512} value={fields.api_key ?? ''}
+          placeholder={config.data?.configured ? '接口不变时可留空' : '填写模型服务的 Key'}
+          onChange={(event) => { test.reset(); setDraft({ ...fields, api_key: event.target.value }) }} />
+      </label>
+      <details><summary>可用服务域名</summary><p>{config.data?.allowed_hosts.join('、') || '正在读取'}</p></details>
+      <div className="pr-inline">
+        <button type="button" className="pr-outline" disabled={!valid || test.isPending || save.isPending}
+          onClick={() => test.mutate({ ...fields, base_url: fields.base_url.trim(), model: fields.model.trim() })}>
+          {test.isPending ? '测试中…' : '测试连接'}
+        </button>
+        <button type="submit" className="pr-action" disabled={!valid || save.isPending || test.isPending}>
+          {save.isPending ? '保存中…' : '保存配置'}
+        </button>
+      </div>
+      {test.isSuccess && <p role="status">连接成功。</p>}
+      {(test.isError || save.isError) && <p role="alert">{mobileError(test.error ?? save.error)}</p>}
+    </form>
+  )
+}
+
+export default function MobileAI({ target, holdings }: { target: AnalysisTarget | null; holdings: Row[] }) {
+  const model = useQuery({ queryKey: mobileKeys.model, queryFn: mobileApi.model, retry: false })
+  const selections = useMobileStrategies(true)
+  const [setup, setSetup] = useState(false)
+  const [choice, setChoice] = useState(target?.symbol ?? '')
+  const [topic, setTopic] = useState<Topic>(target?.strategyId ? 'selection' : 'risk')
+  const reply = useMutation({ mutationFn: mobileApi.analyze })
+  const symbols = useMemo(() => {
+    const options = new Map<string, string>()
+    if (target) options.set(target.symbol, '')
+    for (const r of holdings) options.set(r.lot.symbol, r.name)
+    for (const s of selections.data?.strategies ?? []) {
+      for (const p of s.latest?.picks ?? []) if (!options.get(p.symbol)) options.set(p.symbol, p.name)
+    }
+    return options
+  }, [holdings, selections.data, target])
+  const symbol = choice || symbols.keys().next().value || ''
+  useEffect(() => {
+    if (model.data && !model.data.configured) setSetup(true)
+  }, [model.data])
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    const context = symbol === target?.symbol ? target : null
+    const match = selections.data?.strategies.find((s) => s.latest?.picks.some((p) => p.symbol === symbol))
+    reply.mutate({ symbol, topic, strategy_id: context?.strategyId || (topic === 'selection' ? match?.id : undefined),
+      batch_id: context?.batchId || (topic === 'selection' ? match?.latest?.batch_id : undefined),
+      signal_id: context?.signalId })
+  }
+  return (
+    <section className="pr-stack" aria-labelledby="pr-ai-title">
+      <header className="pr-line pr-mobile-head">
+        <div><h2 id="pr-ai-title">AI 分析</h2><small>{model.data?.configured ? model.data.model : '尚未配置模型'}</small></div>
+        <button className="pr-outline" aria-expanded={setup} onClick={() => setSetup(!setup)}><Settings2 size={16} /> 模型配置</button>
+      </header>
+      {model.isError && <p role="alert">{mobileError(model.error)}</p>}
+      {setup && <ModelForm close={() => setSetup(false)} />}
+      <form className="pr-card pr-stack" onSubmit={submit}>
+        <label className="pr-mobile-field">分析对象
+          <select value={symbol} disabled={reply.isPending} onChange={(event) => { setChoice(event.target.value); reply.reset() }}>
+            {!symbols.size && <option value="">暂无可分析股票</option>}
+            {Array.from(symbols.entries()).map(([code, name]) => <option key={code} value={code}>{stockLabel(code, name)}</option>)}
+          </select>
+        </label>
+        <div className="pr-mobile-filters" role="group" aria-label="分析方向">
+          {(Object.keys(topics) as Topic[]).map((key) => (
+            <button type="button" key={key} className="pr-outline" aria-pressed={topic === key}
+              disabled={reply.isPending} onClick={() => { setTopic(key); reply.reset() }}>{topics[key]}</button>
+          ))}
+        </div>
+        <button type="submit" className="pr-action" disabled={!symbol || !model.data?.configured || reply.isPending}>
+          <Sparkles size={16} /> {reply.isPending ? '正在分析…' : '生成分析'}
+        </button>
+      </form>
+      {reply.isError && <p role="alert">{mobileError(reply.error)}</p>}
+      {reply.data && <section className="pr-card pr-stack" aria-live="polite">
+        <h3>{stockLabel(symbol, symbols.get(symbol))} · {topics[topic]}</h3>
+        <p className="pr-ai-answer">{reply.data.analysis}</p>
+        {reply.data.sources.map((source, i) => <small key={i}>{source.label} · {source.at || '时间待核验'}</small>)}
+      </section>}
+    </section>
+  )
+}

@@ -63,12 +63,26 @@ async def lifespan(app):
     if backend not in ("mysql", "legacy"):
         raise RuntimeError("无效的持仓存储配置")
     store = SharedStore() if backend == "mysql" else None
-    worker = Monitor(settings.data_dir, market_feed(), "cloud", store=store)
+    feed = market_feed()
+    worker = Monitor(settings.data_dir, feed, "cloud", store=store)
     app.state.portfolio_risk = worker
+    minute_watch = None
+    if store and os.getenv("TSP_MOBILE_INTRADAY", "1") == "1":
+        from .public_feed import PublicFeed
+
+        if isinstance(feed, PublicFeed):
+            from .intraday import MinuteWatch
+
+            minute_watch = MinuteWatch(worker)
+    app.state.portfolio_minute_watch = minute_watch
     worker.start()
+    if minute_watch:
+        minute_watch.start()
     try:
         yield
     finally:
+        if minute_watch:
+            minute_watch.close()
         worker.close()
 
 

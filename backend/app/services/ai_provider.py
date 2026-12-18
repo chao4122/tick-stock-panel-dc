@@ -797,21 +797,37 @@ async def probe_ai_config(
     if not model:
         raise ValueError("请先填写模型名称")
 
+    prompt = [{"role": "user", "content": "Reply exactly: OK"}]
+    return await call_openai_config(prompt, api_key=api_key, base_url=base_url, model=model,
+                                   protocol=protocol, timeout=timeout)
+
+
+async def call_openai_config(
+    messages: Sequence[Message], *, api_key: str, base_url: str, model: str,
+    protocol: str = "", timeout: float = 20.0, max_tokens: int | None = None, http_client=None,
+) -> str:
+    """Call an explicit configuration without reading or writing the desktop selection."""
     from openai import AsyncOpenAI
 
-    user_agent = secrets_store.get_ai_config("ai_user_agent", "") or settings.ai_user_agent
     client = AsyncOpenAI(
-        api_key=api_key,
-        base_url=normalize_openai_base_url(base_url),
-        timeout=timeout,
-        max_retries=0,
-        default_headers={"User-Agent": user_agent},
+        api_key=api_key, base_url=normalize_openai_base_url(base_url), timeout=timeout, max_retries=0,
+        default_headers={"User-Agent": secrets_store.get_ai_config("ai_user_agent", "") or settings.ai_user_agent},
+        **({"http_client": http_client} if http_client is not None else {}),
     )
-    prompt = [{"role": "user", "content": "Reply exactly: OK"}]
-    if protocol == RESPONSES_PROTOCOL:
-        resp = await client.responses.create(model=model, input=prompt)
-        return str(getattr(resp, "output_text", "") or "")
-    resp = await client.chat.completions.create(model=model, messages=prompt)
+    try:
+        if protocol == RESPONSES_PROTOCOL:
+            resp = await client.responses.create(model=model, input=list(messages))
+            return str(getattr(resp, "output_text", "") or "")
+        kwargs = {"max_tokens": max_tokens} if max_tokens is not None else {}
+        try:
+            resp = await client.chat.completions.create(model=model, messages=list(messages), **kwargs)
+        except Exception as exc:
+            if max_tokens is None or getattr(exc, "status_code", None) != 400 or "max_tokens" not in str(exc):
+                raise
+            resp = await client.chat.completions.create(model=model, messages=list(messages), max_completion_tokens=max_tokens)
+    finally:
+        if http_client is None and getattr(client, "close", None):
+            await client.close()
     if not getattr(resp, "choices", None):
         return ""
     return str(resp.choices[0].message.content or "")

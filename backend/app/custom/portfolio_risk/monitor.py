@@ -150,9 +150,23 @@ class Monitor:
                         "label": row["label"],
                         "state": row["state"],
                         "note": row["note"],
-                        "delivery": "待发送" if self.send else "仅站内",
+                        "delivery": "仅站内",
                     }
                 )
+        send = self.send
+        if send and events and self.store:
+            from fastapi import HTTPException
+
+            from .mobile_store import preferences
+
+            try:
+                if not preferences().risk_push:
+                    send = None
+            except HTTPException:
+                send = None
+        if send:
+            for event in events:
+                event["delivery"] = "待发送"
         if not self.store and positions != lots.load_all(self.directory):
             self.wake.set()
             return
@@ -169,11 +183,11 @@ class Monitor:
             self.book = book
             self.at, self.failure = now, ""
             self.rows = sorted(rows, key=lambda r: PRIORITY.index(r["state"]))
-        if self.send and events:
+        if send and events:
             # One digest for simultaneous changes. An adapter failure is visible on the mobile page.
             lines = [f"{event['symbol']} · {event['label']} · {event['note']}" for event in events]
             try:
-                ok = self.send("持仓复核 " + now.strftime("%H:%M"), "\n".join(lines))
+                ok = send("持仓复核 " + now.strftime("%H:%M"), "\n".join(lines))
             except Exception:  # noqa: BLE001 -- isolate optional delivery adapters
                 ok = False
             with self.lock:

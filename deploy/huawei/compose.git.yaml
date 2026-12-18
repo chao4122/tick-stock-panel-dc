@@ -31,6 +31,8 @@ services:
       TSP_RISK_NOTIFY: "${TSP_RISK_NOTIFY:-}"
       TSP_RISK_WEBHOOK: "${TSP_RISK_WEBHOOK:-}"
       TSP_RISK_FEISHU_SECRET: "${TSP_RISK_FEISHU_SECRET:-}"
+      TSP_MOBILE_AI_HOSTS: "${TSP_MOBILE_AI_HOSTS:-}"
+      TSP_MOBILE_INTRADAY: "${TSP_MOBILE_INTRADAY:-1}"
     volumes:
       - risk_data:/app/data
     healthcheck:

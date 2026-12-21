@@ -1,8 +1,10 @@
 """Mobile routes hosted by the existing authenticated portfolio service."""
 
 import asyncio
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
+from starlette.concurrency import run_in_threadpool
 
 from app.market_time import cn_now
 
@@ -83,6 +85,15 @@ def mobile_routes():
             await mobile_ai.call(mobile_ai.resolve_draft(draft), [{"role": "user", "content": "Reply exactly: OK"}])
         return {"ok": True}
 
+    @router.get("/ai/reports")
+    def list_reports(
+        request: Request, response: Response,
+        before: Annotated[int | None, Query(ge=1, le=2**64 - 1)] = None,
+    ):
+        cloud_worker(request)
+        response.headers["Cache-Control"] = "no-store"
+        return mobile_ai.reports(before)
+
     @router.post("/ai/analyze")
     async def analyze(body: mobile_ai.Ask, request: Request, response: Response):
         worker = cloud_worker(request)
@@ -90,6 +101,7 @@ def mobile_routes():
         if model_slot.locked():
             raise HTTPException(429, "模型正在处理其他请求")
         async with model_slot:
-            return await mobile_ai.analyze(body, worker, cn_now())
+            result = await mobile_ai.analyze(body, worker, cn_now())
+            return await run_in_threadpool(mobile_ai.archive_report, body, result, cn_now())
 
     return router

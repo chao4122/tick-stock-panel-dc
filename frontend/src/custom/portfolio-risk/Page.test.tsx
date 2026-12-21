@@ -6,7 +6,7 @@ import { expect, it, vi } from 'vitest'
 import { QK } from '@/lib/queryKeys'
 import Page from './Page'
 import type { Overview, Row } from './api'
-import { mobileKeys, type MobileSignal } from './mobileApi'
+import { mobileApi, mobileKeys, type AnalysisReport, type MobileSignal } from './mobileApi'
 
 const row: Row = {
   lot: { id: 'fixed', symbol: '300570.SZ', qty: 100, cost_price: 100, stop_pct: 8, target_pct: 0, lead_days: 1 },
@@ -71,10 +71,119 @@ it.each([{ rows: [] }, { rows: [row] }])('在风险概览提供信号提醒入�
       expect(host.querySelector('.pr-empty button')?.textContent).toBe('登记持仓')
     }
     await act(async () => shortcut?.click())
-    expect(host.querySelector('#pr-signals-title')?.textContent).toBe('信号提醒')
+    const signals = host.querySelector('section[aria-label="信号提醒"]')
+    expect(signals?.querySelector('[aria-label="信号分类"]')).toBeTruthy()
+    expect(signals?.querySelector('h2')).toBeNull()
   } finally {
     act(() => root.unmount())
     client.clear()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('通过手机导航切换策略选股和 AI 分析，并打开模型配置', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
+  const data: Overview = {
+    mode: 'cloud', storage: 'mysql', channel: '未开启', checked_at: null, issue: '', events: [], research: null, rows: [row],
+  }
+  client.setQueryData(QK.portfolioRisk, data)
+  client.setQueryData(mobileKeys.signals, { signals: [] })
+  client.setQueryData(mobileKeys.selections, { strategies: [] })
+  client.setQueryData(mobileKeys.model, { configured: true, model: 'test-model', base_url: '', allowed_hosts: [] })
+  client.setQueryData(mobileKeys.reports, { pages: [{ reports: [], next_cursor: null }], pageParams: [null] })
+
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}><Page standalone /></QueryClientProvider>))
+    const tabs = [...host.querySelectorAll<HTMLButtonElement>('nav button')]
+    const openTab = (name: string) => act(async () => tabs.find((tab) => tab.textContent?.trim() === name)?.click())
+
+    await openTab('策略选股')
+    const strategies = host.querySelector('section[aria-label="策略选股"]')
+    expect(strategies?.querySelector('[aria-label="策略分类"]')).toBeTruthy()
+    expect(strategies?.querySelector('h2')).toBeNull()
+
+    await openTab('AI 分析')
+    const ai = host.querySelector('section[aria-label="AI 分析"]')
+    expect(ai?.querySelector('h2')).toBeNull()
+    const setup = ai?.querySelector<HTMLButtonElement>('header button')
+    expect(setup?.textContent?.trim()).toBe('模型配置')
+    expect(setup?.getAttribute('aria-expanded')).toBe('false')
+    await act(async () => setup?.click())
+    expect(setup?.getAttribute('aria-expanded')).toBe('true')
+    expect(ai?.querySelector('input[type="url"]')).toBeTruthy()
+  } finally {
+    act(() => root.unmount())
+    client.clear()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('切换手机页签后可以找回每次生成的报告并按 Markdown 阅读', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
+  const data: Overview = {
+    mode: 'cloud', storage: 'mysql', channel: '未开启', checked_at: null, issue: '', events: [], research: null, rows: [row],
+  }
+  client.setQueryData(QK.portfolioRisk, data)
+  client.setQueryData(mobileKeys.signals, { signals: [] })
+  client.setQueryData(mobileKeys.selections, { strategies: [] })
+  client.setQueryData(mobileKeys.model, { configured: true, model: 'test-model', base_url: '', allowed_hosts: [] })
+
+  const saved: AnalysisReport[] = []
+  const loadReports = vi.spyOn(mobileApi, 'reports').mockImplementation(async () => ({ reports: [...saved], next_cursor: null }))
+  let finish: (() => void) | undefined
+  const analyze = vi.spyOn(mobileApi, 'analyze').mockImplementation((ask) => new Promise((resolve) => {
+    finish = () => {
+      const report: AnalysisReport = {
+        id: String(saved.length + 1), created_at: '2026-12-21T15:35:00+08:00',
+        symbol: ask.symbol, topic: ask.topic, name: row.name, model: 'test-model', sources: [],
+        analysis: '**核心结论**\n> 等待复核\n### 关键依据\n- **重点数据**已校验',
+      }
+      saved.unshift(report)
+      resolve(report)
+    }
+  }))
+  const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}><Page standalone /></QueryClientProvider>))
+    const openTab = (name: string) => act(async () => {
+      [...host.querySelectorAll<HTMLButtonElement>('nav button')].find(tab => tab.textContent?.trim() === name)?.click()
+    })
+    const generate = () => act(async () => {
+      const submit = host.querySelector<HTMLButtonElement>('button[type="submit"]')
+      expect(submit?.disabled).toBe(false)
+      submit?.form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    await openTab('AI 分析')
+    await generate()
+    expect(analyze).toHaveBeenCalledTimes(1)
+    await openTab('信号提醒')
+    await act(async () => finish?.())
+    await openTab('AI 分析')
+    await settle()
+    expect(host.querySelector('details[open] .pr-ai-answer h3')?.textContent).toBe('核心结论')
+    expect(host.querySelector('.pr-ai-answer blockquote')?.textContent).toBe('等待复核')
+    expect(host.querySelector('.pr-ai-answer li strong')?.textContent).toBe('重点数据')
+
+    await act(async () => {
+      [...host.querySelectorAll('button')].find(b => b.textContent === '趋势观察')?.click()
+    })
+    await generate()
+    await act(async () => finish?.())
+    await settle()
+    const titles = [...host.querySelectorAll('details.pr-ai-report summary strong')].map(item => item.textContent)
+    expect(titles).toEqual(['测试标的 · 300570.SZ · 趋势观察', '测试标的 · 300570.SZ · 风险体检'])
+    expect(loadReports).toHaveBeenCalled()
+  } finally {
+    act(() => root.unmount())
+    client.clear()
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
   }
 })

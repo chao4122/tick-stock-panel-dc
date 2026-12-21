@@ -51,3 +51,13 @@ CREATE TABLE IF NOT EXISTS tsp_risk_alert_state (
     PRIMARY KEY (portfolio_id, symbol),
     CONSTRAINT fk_risk_alert_portfolio FOREIGN KEY (portfolio_id) REFERENCES tsp_portfolio (portfolio_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS tsp_mobile_ai_report (
+    report_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    portfolio_id BIGINT UNSIGNED NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    payload JSON NOT NULL,
+    PRIMARY KEY (report_id),
+    KEY ix_mobile_ai_report (portfolio_id, report_id),
+    CONSTRAINT fk_mobile_ai_report_portfolio FOREIGN KEY (portfolio_id) REFERENCES tsp_portfolio (portfolio_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -28,12 +28,25 @@ export type SelectionBatch = {
 export type MobileStrategy = { id: string; name: string; group: 'trend' | 'reversal' | 'breakout'; latest: SelectionBatch | null }
 export type ModelDraft = { base_url: string; model: string; api_key?: string }
 export type ModelStatus = { configured: boolean; base_url: string; model: string; allowed_hosts: string[] }
+export type AnalysisTopic = 'risk' | 'trend' | 'selection'
+export type AnalysisReport = {
+  id: string
+  created_at: string
+  symbol: string
+  name: string
+  topic: AnalysisTopic
+  analysis: string
+  model: string
+  sources: { label: string; at: string | null }[]
+}
 
 export const mobileKeys = {
   signals: ['portfolio-mobile', 'signals'] as const,
   preferences: ['portfolio-mobile', 'preferences'] as const,
   selections: ['portfolio-mobile', 'selections'] as const,
   model: ['portfolio-mobile', 'model'] as const,
+  reports: ['portfolio-mobile', 'reports'] as const,
+  analyze: ['portfolio-mobile', 'analyze'] as const,
 }
 
 const json = (method: 'POST' | 'PUT', body: unknown) => ({ method, body: JSON.stringify(body), quiet: true })
@@ -49,8 +62,11 @@ export const mobileApi = {
   model: () => request<ModelStatus>(root + '/ai/config', { quiet: true, cache: 'no-store' }),
   saveModel: (draft: ModelDraft) => request<ModelStatus>(root + '/ai/config', json('PUT', draft)),
   testModel: (draft: ModelDraft) => request<{ ok: boolean }>(root + '/ai/test', { ...json('POST', draft), timeoutMs: 35_000 }),
-  analyze: (ask: { symbol: string; topic: string; strategy_id?: string; batch_id?: string; signal_id?: string }) =>
-    request<{ analysis: string; model: string; sources: { label: string; at: string | null }[] }>(
+  reports: (before: string | null) => request<{ reports: AnalysisReport[]; next_cursor: string | null }>(
+    root + '/ai/reports' + (before ? '?before=' + encodeURIComponent(before) : ''), { quiet: true, cache: 'no-store' },
+  ),
+  analyze: (ask: { symbol: string; topic: AnalysisTopic; strategy_id?: string; batch_id?: string; signal_id?: string }) =>
+    request<AnalysisReport>(
       root + '/ai/analyze', { ...json('POST', ask), timeoutMs: 40_000 },
     ),
 }

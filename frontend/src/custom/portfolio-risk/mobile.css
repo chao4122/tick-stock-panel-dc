@@ -1,5 +1,6 @@
 .pr-wrap.pr-mobile .pr-main { max-width: 680px; padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
 .pr-wrap.pr-mobile h2 { margin: 0; font-size: 1.34rem; }
+.pr-wrap.pr-mobile .pr-summary { margin-bottom: 16px; }
 .pr-mobile-top h1 { font-size: 18px; white-space: nowrap; }
 .pr-mobile-top .pr-action { white-space: nowrap; }
 .pr-wrap .pr-mobile-shortcut {
@@ -19,24 +20,27 @@
 .pr-mobile-count { position: absolute; top: 2px; left: calc(50% + 9px); padding: 0 5px; border-radius: 999px; background: #ffe0a7; color: #703403; font-size: 10px; }
 .pr-mobile-head { align-items: flex-start; flex-wrap: wrap; gap: 10px; }
 .pr-mobile-head small { display: block; margin-top: 6px; }
+.pr-mobile-ai-head { flex-wrap: wrap; padding-block-start: 30px; }
 .pr-mobile-filters { display: flex; flex-wrap: wrap; gap: 5px; }
 .pr-mobile-filters > button { padding: 7px 9px; min-height: 36px; }
 .pr-mobile-filters > [aria-pressed="true"] { background: #e2efe2; border-color: #88b99d; }
 .pr-mobile-filters.pr-mobile-signal-toolbar {
-  flex-wrap: nowrap; gap: 4px; min-width: 0; overflow-x: auto; padding: 4px; margin: -4px;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px;
 }
 .pr-wrap .pr-mobile-signal-toolbar > button {
-  flex: none; min-height: 40px; padding: 6px clamp(4px, 1.25vw, 9px);
-  font-size: clamp(12px, 3.4vw, 14px); white-space: nowrap;
+  min-height: 40px; padding: 6px 2px; border-radius: 8px;
+  font-size: clamp(12px, 3.5vw, 14px); line-height: 1.25; white-space: nowrap;
+}
+.pr-wrap .pr-mobile-signal-meta > :is(label, button) {
+  display: inline-flex; align-items: center; min-height: 40px;
+  font-size: 13px; line-height: 1.25; white-space: nowrap;
 }
 .pr-mobile-signal-unread {
-  display: inline-flex; align-items: center; flex: none; gap: 4px; min-height: 40px;
-  color: var(--muted); font-size: clamp(12px, 3.4vw, 14px); white-space: nowrap; cursor: pointer;
+  gap: 7px; color: var(--muted); cursor: pointer;
 }
 .pr-wrap .pr-mobile-signal-unread input[type="checkbox"] {
-  flex: none; width: 14px; height: 14px; padding: 0; margin: 0; accent-color: var(--teal);
+  flex: none; width: 16px; height: 16px; padding: 0; margin: 0; accent-color: var(--teal);
 }
-.pr-wrap .pr-mobile-signal-meta > button { min-height: 32px; white-space: nowrap; }
 .pr-mobile-signal[data-urgent="true"] { border-color: #ce9048; }
 .pr-mobile-signal > summary { display: grid; gap: 6px; cursor: pointer; list-style: none; }
 .pr-mobile-signal > summary::-webkit-details-marker { display: none; }
@@ -50,4 +54,25 @@
   min-height: 42px; padding: 7px 9px; width: 100%; font: inherit;
   color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 9px;
 }
-.pr-ai-answer { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pr-ai-report > summary { cursor: pointer; list-style: none; }
+.pr-ai-report > summary::-webkit-details-marker { display: none; }
+.pr-ai-report > summary svg { flex: none; color: var(--teal); }
+.pr-ai-report[open] > summary svg { transform: rotate(180deg); }
+.pr-ai-answer { margin-top: 14px; overflow-wrap: anywhere; }
+.pr-wrap .pr-ai-answer :is(h1, h2, h3, h4) {
+  margin: 16px 0 6px; color: var(--ink); font-size: 15px; font-weight: 700;
+}
+.pr-wrap .pr-ai-answer :is(p, li) { color: var(--ink); font-size: 14px; line-height: 1.65; }
+.pr-wrap .pr-ai-answer strong { font-size: inherit; font-weight: 700; }
+.pr-ai-answer blockquote {
+  margin: 8px 0; padding: 9px 12px; border-inline-start: 3px solid var(--teal);
+  border-radius: 0 8px 8px 0; background: var(--wash); color: var(--ink);
+}
+.pr-ai-answer :is(ul, ol) { margin: 6px 0 12px; padding-inline-start: 1.4em; }
+.pr-ai-answer ul { list-style: disc; }
+.pr-ai-answer ol { list-style: decimal; }
+.pr-ai-answer li { display: list-item; margin-block: 4px; }
+.pr-ai-answer li > span:first-child { display: none; }
+.pr-ai-answer table { display: block; overflow-x: auto; border-collapse: collapse; font-size: 13px; }
+.pr-ai-answer :is(th, td) { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: start; }
+.pr-wrap .pr-ai-sources { margin: 14px 0 0; text-align: start; }

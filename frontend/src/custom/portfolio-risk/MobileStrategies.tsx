@@ -46,8 +46,8 @@ export default function MobileStrategies({ strategyId, onSelect, onAnalyze }: {
   const current = options.find((item) => item.id === strategyId) ?? options[0]
   const batch = current?.latest
   return (
-    <section className="pr-stack" aria-labelledby="pr-strategies-title">
-      <header className="pr-mobile-head"><h2 id="pr-strategies-title">策略选股</h2><small>查询 PC 最近发布的批次，每个策略最多 5 只。</small></header>
+    <section className="pr-stack" aria-label="策略选股">
+      <small>查询 PC 最近发布的批次，每个策略最多 5 只。</small>
       {query.isError && <p role="alert">{mobileError(query.error)} <button className="pr-ghost" onClick={() => void query.refetch()}>重试</button></p>}
       {query.isPending && <p>正在读取策略结果…</p>}
       <div className="pr-mobile-filters" role="group" aria-label="策略分类">

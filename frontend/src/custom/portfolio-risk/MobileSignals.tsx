@@ -62,9 +62,9 @@ export default function MobileSignals({ onAnalyze, onStrategy }: {
     .sort((a, b) => Number(!b.read && !!b.urgent) - Number(!a.read && !!a.urgent))
   const unreadIds = rows.filter((item) => !item.read).map((item) => item.id)
   return (
-    <section className="pr-stack" aria-labelledby="pr-signals-title">
+    <section className="pr-stack" aria-label="信号提醒">
       <header className="pr-line pr-mobile-head">
-        <div><h2 id="pr-signals-title">信号提醒</h2><small>先复核持仓风险，再查看行情和策略信号。</small></div>
+        <small>先复核持仓风险，再查看行情和策略信号。</small>
         <button className="pr-outline" aria-expanded={settings} onClick={() => setSettings(!settings)}><Bell size={15} /> 提醒设置</button>
       </header>
       {settings && <NotificationSettings />}
@@ -78,7 +78,7 @@ export default function MobileSignals({ onAnalyze, onStrategy }: {
       <div className="pr-line pr-mobile-signal-meta">
         <label className="pr-mobile-signal-unread">
           <input type="checkbox" checked={unread} onChange={(event) => setUnread(event.target.checked)} />
-          仅看未读
+          <span>仅看未读</span>
         </label>
         <button className="pr-ghost" disabled={!unreadIds.length || read.isPending} onClick={() => read.mutate(unreadIds)}>本页标为已读</button>
       </div>

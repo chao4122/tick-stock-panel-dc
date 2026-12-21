@@ -8,12 +8,13 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.config import settings
-from app.custom.portfolio_risk import cloud, mobile_store
+from app.custom.portfolio_risk import cloud, mobile_ai, mobile_store
 from app.custom.portfolio_risk.client import ROOT, CloudClient
 from app.custom.portfolio_risk.engine import Bar, Market, Quote
 from app.custom.portfolio_risk.migrate import migrate
@@ -91,6 +92,47 @@ def mysql(monkeypatch):
         yield
     finally:
         subprocess.run(["docker", "stop", "-t", "10", name], check=True)
+
+
+def test_ai_reports_survive_a_new_session_and_are_paginated(mysql, tmp_path, monkeypatch):
+    monkeypatch.setenv("TSP_PORTFOLIO_STORAGE", "mysql")
+    monkeypatch.setenv("TSP_RISK_PROVIDER", "fuyao")
+    monkeypatch.delenv("FUYAO_API_KEY", raising=False)
+    monkeypatch.delenv("TSP_RISK_NOTIFY", raising=False)
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    monkeypatch.setattr(settings, "auth_password", secrets.token_hex(16))
+    auth.invalidate_runtime_caches()
+    with transaction() as cur:
+        cur.execute("INSERT INTO tsp_portfolio (portfolio_id,display_name) VALUES(1,'Test')")
+    monkeypatch.setattr(mobile_ai, "get_config", lambda: {"model": "demo", "api_key": "fake-private-key"})
+    monkeypatch.setattr(mobile_ai, "evidence", lambda *_: (
+        {"holdings": [{"name": "测试标的"}]}, [{"label": "持仓风控", "at": None}],
+    ))
+    monkeypatch.setattr(mobile_ai, "call", AsyncMock(side_effect=["**核心结论**\n风险待复核"] * 11 + [" "]))
+    path = ROOT + "/ai/reports"
+    with TestClient(cloud.app) as phone:
+        assert phone.get(path).status_code == 401
+        assert phone.post("/api/auth/login", json={"password": settings.auth_password}).is_success
+        assert phone.get(path).json() == {"reports": [], "next_cursor": None}
+        saved = []
+        for _ in range(11):
+            response = phone.post(ROOT + "/ai/analyze", json={"symbol": "300736.SZ", "topic": "risk"})
+            assert response.is_success
+            assert "fake-private-key" not in response.text
+            saved.append(response.json())
+        assert phone.post(ROOT + "/ai/analyze", json={"symbol": "300736.SZ"}).status_code == 502
+
+    with TestClient(cloud.app) as other_device:
+        assert other_device.post("/api/auth/login", json={"password": settings.auth_password}).is_success
+        first = other_device.get(path)
+        assert first.headers["cache-control"] == "no-store"
+        page = first.json()
+        assert page["reports"] == list(reversed(saved[1:]))
+        older = other_device.get(path, params={"before": page["next_cursor"]}).json()
+        assert older == {"reports": [saved[0]], "next_cursor": None}
+        assert len({report["id"] for report in saved}) == 11
+        assert saved[0]["name"] == "测试标的"
+        assert other_device.get(path, params={"before": 0}).status_code == 422
 
 
 def test_shared_devices_and_migration(mysql, tmp_path, monkeypatch):

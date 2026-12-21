@@ -68,16 +68,21 @@ export default function MobileSignals({ onAnalyze, onStrategy }: {
         <button className="pr-outline" aria-expanded={settings} onClick={() => setSettings(!settings)}><Bell size={15} /> 提醒设置</button>
       </header>
       {settings && <NotificationSettings />}
-      {filter === 'movement' && query.data?.minute_status && <small>{query.data.minute_status}</small>}
-      <div className="pr-mobile-filters" role="group" aria-label="信号分类">
-        {(['all', ...Object.keys(labels)] as ('all' | SignalKind)[]).map((key) => (
-          <button key={key} className="pr-outline" aria-pressed={filter === key} onClick={() => setFilter(key)}>
-            {key === 'all' ? '全部' : labels[key]}
-          </button>
-        ))}
+      <div className="pr-mobile-signal-toolbar">
+        <div className="pr-mobile-filters" role="group" aria-label="信号分类">
+          {(['all', ...Object.keys(labels)] as ('all' | SignalKind)[]).map((key) => (
+            <button key={key} className="pr-outline" aria-pressed={filter === key} onClick={() => setFilter(key)}>
+              {key === 'all' ? '全部' : labels[key]}
+            </button>
+          ))}
+        </div>
+        <label className="pr-mobile-signal-unread">
+          <input type="checkbox" checked={unread} onChange={(event) => setUnread(event.target.checked)} />
+          仅看未读
+        </label>
       </div>
-      <div className="pr-line">
-        <label className="pr-inline"><input type="checkbox" checked={unread} onChange={(event) => setUnread(event.target.checked)} /> 仅看未读</label>
+      <div className="pr-line pr-mobile-signal-meta">
+        {filter === 'movement' && query.data?.minute_status && <small>{query.data.minute_status}</small>}
         <button className="pr-ghost" disabled={!unreadIds.length || read.isPending} onClick={() => read.mutate(unreadIds)}>本页标为已读</button>
       </div>
       {query.isError && <p role="alert">{mobileError(query.error)} <button className="pr-ghost" onClick={() => void query.refetch()}>重试</button></p>}

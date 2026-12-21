@@ -173,7 +173,6 @@ export const riskApi = {
   run: (id: string, signal?: AbortSignal) =>
     request<CloudRun>(root + '/runs/' + encodeURIComponent(id), { quiet: true, cache: 'no-store', signal }),
   overview: () => request<Overview>(root, { quiet: true, cache: 'no-store', timeoutMs: 8000 }),
-  demo: (stage: string) => request<Row>(root + '/demo/' + stage, { quiet: true }),
   backtest: (start: string, end: string) =>
     request<StrategyBacktestResult>('/api/backtest/strategy/run', {
       method: 'POST',

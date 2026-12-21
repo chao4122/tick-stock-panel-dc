@@ -39,12 +39,11 @@ const dateCN = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai
 const fmt = (n?: number | null, digits = 2) => (n == null ? '—' : n.toFixed(digits))
 const pct = (n?: number | null) => (n == null ? '—' : (n > 0 ? '+' : '') + fmt(n) + '%')
 const clock = (v?: string | null) => (v ? v.replace('T', ' ').slice(0, 19) : '等待更新')
-const labels = { warn: '盘中跌破', recovered: '重新站回', close: '收盘确认', stale: '行情过期' }
 const tabs = ['持仓监控', '事件记录', '盘后研究']
 const priority = new Set(['warn', 'confirmed', 'stop', 'wait', 'target'])
 const errorText = (error: unknown) => (error instanceof Error ? error.message : '请求失败，请重试')
 
-function HoldingCard({ row, edit, analyze }: { row: Row; edit?: () => void; analyze?: () => void }) {
+function HoldingCard({ row, edit, analyze }: { row: Row; edit: () => void; analyze?: () => void }) {
   const { lot, state } = row
   const name = stockNameFor(lot.symbol, row.name)
   const stopReference = lot.stop_pct > 0 ? lot.cost_price * (1 - lot.stop_pct / 100) : null
@@ -58,11 +57,9 @@ function HoldingCard({ row, edit, analyze }: { row: Row; edit?: () => void; anal
         </strong>
         <div className="pr-inline">
           <span className="pr-badge">{row.label}</span>
-          {edit && (
-            <button className="pr-icon" onClick={edit} aria-label={'编辑 ' + lot.symbol}>
-              <Pencil size={16} />
-            </button>
-          )}
+          <button className="pr-icon" onClick={edit} aria-label={'编辑 ' + lot.symbol}>
+            <Pencil size={16} />
+          </button>
         </div>
       </div>
       <small className="pr-facts">
@@ -119,39 +116,6 @@ function HoldingCard({ row, edit, analyze }: { row: Row; edit?: () => void; anal
         </small>
       </details>
     </article>
-  )
-}
-
-function Walkthrough({ close }: { close: () => void }) {
-  const [stage, setStage] = useState('warn')
-  const demo = useQuery({
-    queryKey: [...QK.portfolioRisk, 'demo', stage],
-    queryFn: () => riskApi.demo(stage),
-    retry: false,
-  })
-  return (
-    <div className="pr-stack">
-      <div className="pr-line">
-        <strong>模拟演练 · 不保存，不推送</strong>
-        <button className="pr-ghost" onClick={close}>
-          退出演练 <X size={15} />
-        </button>
-      </div>
-      <div className="pr-stages">
-        {Object.entries(labels).map(([key, label]) => (
-          <button key={key} aria-pressed={stage === key} onClick={() => setStage(key)}>
-            {label}
-          </button>
-        ))}
-      </div>
-      {demo.isError ? (
-        <p role="alert">{errorText(demo.error)}</p>
-      ) : demo.data ? (
-        <HoldingCard row={demo.data} />
-      ) : (
-        <p>正在计算示例…</p>
-      )}
-    </div>
   )
 }
 
@@ -548,7 +512,6 @@ function Login({ retry }: { retry: () => void }) {
 export default function Page({ standalone = false }: { standalone?: boolean }) {
   const client = useQueryClient()
   const [tab, setTab] = useState(0)
-  const [practice, setPractice] = useState(false)
   const [editing, edit] = useState<Lot | null | undefined>()
   const [strategyId, setStrategyId] = useState('')
   const [analysisTarget, setAnalysisTarget] = useState<AnalysisTarget | null>(null)
@@ -594,9 +557,10 @@ export default function Page({ standalone = false }: { standalone?: boolean }) {
     setAnalysisTarget(target)
     setTab(3)
   }
-  const reset = () => {
-    setPractice(false)
-    setTab(0)
+  const showHoldings = () => setTab(0)
+  const registerHolding = () => {
+    showHoldings()
+    edit(null)
   }
   return (
     <div className={'pr-wrap' + (standalone ? ' pr-full' : '') + (mobile ? ' pr-mobile' : '')}>
@@ -639,10 +603,7 @@ export default function Page({ standalone = false }: { standalone?: boolean }) {
             <button
               className="pr-action"
               aria-label={mobile ? '登记持仓' : undefined}
-              onClick={() => {
-                reset()
-                edit(null)
-              }}
+              onClick={registerHolding}
             >
               <Plus size={17} /> {mobile ? '登记' : '登记持仓'}
             </button>
@@ -671,24 +632,21 @@ export default function Page({ standalone = false }: { standalone?: boolean }) {
             </div>
           </div>
           <div className="pr-line pr-foot">
-            <span className="pr-inline">
-              <Bell size={14} /> 外部通知 · {data.channel}
-            </span>
-            <button
-              onClick={() => {
-                setTab(0)
-                setPractice(!practice)
-              }}
-            >
-              {practice ? '返回持仓' : '预警演练'} <ChevronRight size={15} />
-            </button>
+            {mobile ? (
+              <button type="button" className="pr-mobile-shortcut" onClick={() => setTab(2)}>
+                <span className="pr-inline">
+                  <Bell size={16} aria-hidden="true" />
+                  <span>信号提醒{unread > 0 && ' · ' + unread + ' 条未读'}</span>
+                </span>
+                <ChevronRight size={16} aria-hidden="true" />
+              </button>
+            ) : (
+              <span className="pr-inline">
+                <Bell size={14} /> 外部通知 · {data.channel}
+              </span>
+            )}
           </div>
         </section>}
-        {mobile && tab === 0 && (
-          <button className="pr-outline pr-mobile-shortcut" onClick={() => setTab(2)}><Bell size={16} />
-            信号提醒 {unread > 0 ? '· ' + unread + ' 条未读' : ''}<ChevronRight size={15} />
-          </button>
-        )}
         {data.issue && (!mobile || tab === 0) && <p role="alert">{data.issue}</p>}
         <nav className={mobile ? 'pr-mobile-nav' : undefined} aria-label={mobile ? '手机看板' : '持仓风控'}>
           {(mobile ? ['持仓预警', '策略选股', '信号提醒', 'AI 分析'] : tabs).map((t, i) => {
@@ -697,10 +655,7 @@ export default function Page({ standalone = false }: { standalone?: boolean }) {
             <button
               key={t}
               aria-pressed={i === tab}
-              onClick={() => {
-                setPractice(false)
-                setTab(i)
-              }}
+              onClick={() => setTab(i)}
             >
               {mobile && <Icon size={17} aria-hidden="true" />}
               <span>{t}</span>
@@ -709,9 +664,7 @@ export default function Page({ standalone = false }: { standalone?: boolean }) {
           )})}
         </nav>
         {tab === 0 &&
-          (practice ? (
-            <Walkthrough close={reset} />
-          ) : data.rows.length ? (
+          (data.rows.length ? (
             <div className="pr-stack">
               {data.rows.map((row) => (
                 <HoldingCard key={row.lot.id} row={row} edit={() => edit(row.lot)}
@@ -733,10 +686,8 @@ export default function Page({ standalone = false }: { standalone?: boolean }) {
                 <circle cx="111" cy="64" r="4" fill="#c78032" />
               </svg>
               <h2>还没有登记持仓</h2>
-              <p>先登记一笔买入批次，或用示例体验从盘中预警到收盘确认的过程。</p>
-              <button className="pr-outline" onClick={() => setPractice(true)}>
-                体验一次预警 <ChevronRight size={16} />
-              </button>
+              <p>登记买入信息后，即可在这里查看持仓风险。</p>
+              <button className="pr-outline" onClick={registerHolding}>登记持仓</button>
             </section>
           ))}
         {mobile && tab === 1 && <MobileStrategies strategyId={strategyId} onSelect={setStrategyId}
@@ -748,7 +699,7 @@ export default function Page({ standalone = false }: { standalone?: boolean }) {
           <section className="pr-card">
             <div className="pr-line">
               <h2>最近事件</h2>
-              <button className="pr-ghost" onClick={reset}>
+              <button className="pr-ghost" onClick={showHoldings}>
                 查看当前状态 <ChevronRight size={15} />
               </button>
             </div>
@@ -781,7 +732,7 @@ export default function Page({ standalone = false }: { standalone?: boolean }) {
           done={(changed) => {
             edit(undefined)
             if (changed) {
-              reset()
+              showHoldings()
               void client.invalidateQueries({ queryKey: QK.lots })
               void client.invalidateQueries({ queryKey: QK.monitorRules })
               reload()

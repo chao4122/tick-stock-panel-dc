@@ -94,6 +94,11 @@ def levels(bars: list[Bar], buy: date, cost: float) -> tuple[float | None, float
     return (floor if floor > cost else None), peak, atr
 
 
+def fixed_stop_price(lot):
+    stop = lot.get("stop_pct", 0)
+    return round(lot["cost_price"] * (1 - stop / 100), 4) if stop > 0 else None
+
+
 def evaluate(lot: dict, market: Market, now: datetime) -> dict:
     today = now.astimezone(CN_TZ).date()
     cost = lot["cost_price"]
@@ -164,8 +169,9 @@ def evaluate(lot: dict, market: Market, now: datetime) -> dict:
     if buy == today and market.phase == "rest":
         return decision("missing", "当日行情尚未开始")
     result.update(price=price, profit=round((price / cost - 1) * 100, 2))
-    stop, target = lot.get("stop_pct", 0), lot.get("target_pct", 0)
-    hard_stop = market.phase != "rest" and stop > 0 and price <= round(cost * (1 - stop / 100), 4)
+    target = lot.get("target_pct", 0)
+    stop_price = fixed_stop_price(lot)
+    hard_stop = market.phase != "rest" and stop_price is not None and price <= stop_price
     try:
         line, peak, atr = levels(history, buy, cost)
         result.update(
@@ -192,7 +198,7 @@ def evaluate(lot: dict, market: Market, now: datetime) -> dict:
             return decision("confirmed", "收盘低于保护线和 MA20，下一交易时段复核减仓条件。")
         if closing:
             return decision("wait", "收盘低于保护线，MA20 尚未确认走弱，下一交易日继续观察。")
-        return decision("warn", "跌破保护线，先暂停加仓。等待收盘与 MA20 确认，回到线上则解除。")
+        return decision("warn", "跌破保护线，先暂停加仓，等待收盘与 MA20 确认。")
     if target > 0 and price >= round(cost * (1 + target / 100), 4):
         return decision("target", "到达原定目标，复核浮盈保护计划。")
     return decision(

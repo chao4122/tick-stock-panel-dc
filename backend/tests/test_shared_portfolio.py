@@ -5,16 +5,21 @@ import os
 import secrets
 import subprocess
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.config import settings
-from app.custom.portfolio_risk import cloud
+from app.custom.portfolio_risk import cloud, mobile_store
 from app.custom.portfolio_risk.client import ROOT, CloudClient
+from app.custom.portfolio_risk.engine import Bar, Market, Quote
 from app.custom.portfolio_risk.migrate import migrate
-from app.custom.portfolio_risk.shared import SharedStore
+from app.custom.portfolio_risk.monitor import Monitor
+from app.custom.portfolio_risk.shared import SharedStore, transaction, write_lot
+from app.market_time import CN_TZ
 from app.services import auth
 
 
@@ -76,12 +81,11 @@ def mysql(monkeypatch):
         else:
             pytest.fail("MySQL did not start")
         with conn, conn.cursor() as cur:
-            schema = (Path(__file__).resolve().parents[2] / "deploy/huawei/schema.sql").read_text(
-                encoding="utf8"
-            )
-            for statement in schema.split(";"):
-                if statement.strip():
-                    cur.execute(statement)
+            deploy = Path(__file__).resolve().parents[2] / "deploy/huawei"
+            for schema_file in ("schema.sql", "mobile-schema.sql", "mobile-schema.sql"):
+                for statement in (deploy / schema_file).read_text(encoding="utf8").split(";"):
+                    if statement.strip():
+                        cur.execute(statement)
         for k, v in {**cfg, "MYSQL_HOST": "127.0.0.1", "MYSQL_PORT": str(port)}.items():
             monkeypatch.setenv("TSP_" + k, v)
         yield
@@ -194,3 +198,101 @@ def test_shared_devices_and_migration(mysql, tmp_path, monkeypatch):
             assert phone.post(root, json=add, headers=headers).status_code == 503
         pc.close()
     auth.invalidate_runtime_caches()
+
+
+def test_cloud_holding_alerts_merge_and_survive_restart(mysql, tmp_path):
+    symbol = "600000.SH"
+    other = "000001.SZ"
+    start = datetime(2026, 12, 18, 10, tzinfo=CN_TZ)
+    day = start.date()
+    days = sorted(day - timedelta(days=ago) for ago in range(1, 46)
+                  if (day - timedelta(days=ago)).weekday() < 5)
+    bars = [Bar(d, 61, 59, 60) for d in days]
+    with transaction() as cur:
+        cur.execute("INSERT INTO tsp_portfolio (portfolio_id,display_name) VALUES(1,'test')")
+        for lot_id, code, cost in (("lot_a", symbol, 50), ("lot_b", symbol, 51), ("lot_c", other, 50)):
+            write_lot(cur, {
+                "id": lot_id, "symbol": code, "cost_price": cost, "qty": 100, "stop_pct": 8,
+                "target_pct": 0, "buy_date": str(days[-5]), "remind_date": None, "lead_days": 0,
+            }, lot_id, None, importing=True)
+
+    market = {}
+    messages = []
+
+    def send(_title, body):
+        messages.append(body)
+        return True
+
+    feed = SimpleNamespace(read=lambda _symbols, _now: market)
+
+    def monitor():
+        return Monitor(tmp_path, feed, "cloud", ("飞书", send), store=SharedStore())
+
+    worker = monitor()
+
+    def tick(seconds, price, *, stamp=None, other_price=57):
+        now = start + timedelta(seconds=seconds)
+        value = start + timedelta(seconds=stamp) if stamp is not None else now
+        market[symbol] = (
+            Market(bars, "live", Quote(price, int(value.timestamp() * 1000)))
+            if price is not None else Market([], "offline", issue="行情中断")
+        )
+        market[other] = Market(bars, "live", Quote(other_price, int(now.timestamp() * 1000)))
+        worker.tick(now)
+
+    def alerts():
+        return [signal for signal in mobile_store.signals(kind="risk") if signal["symbol"] == symbol]
+
+    tick(0, 55)
+    assert len(messages) == 1 and messages[0].count(symbol) == 1
+    [first] = alerts()
+    assert first["delivery"] == "已投递"
+    assert first["title"] == "浮盈保护预警"
+    mobile_store.mark_read({("risk", int(first["id"].split(":")[1]))})
+    tick(30, 57)
+    assert alerts()[0]["title"] == "恢复待确认"
+    tick(60, 55, other_price=55)
+    assert len(messages) == 2 and other in messages[-1] and symbol not in messages[-1]
+    assert alerts()[0]["read"]
+
+    tick(90, 45)
+    assert len(messages) == 3 and "触及止损线" in messages[-1]
+    [upgraded] = alerts()
+    assert upgraded["id"] == first["id"] and upgraded["occurred_at"] == first["occurred_at"]
+    assert not upgraded["read"] and upgraded["title"] == "触及止损线"
+    assert "首次触发 · 浮盈保护预警" in upgraded["note"]
+
+    worker = monitor()
+    tick(120, 45)
+    tick(150, 57)
+    tick(180, 57, stamp=150)
+    tick(210, 56)  # Equal to the ATR line cannot confirm recovery.
+    assert alerts()[0]["title"] == "风险待复核"
+    tick(240, 57)
+    tick(270, None)
+    assert alerts()[0]["title"] == "风险待复核"
+    for seconds in range(300, 480, 30):
+        tick(seconds, 57)
+    worker = monitor()  # Fresh prices already observed before restart still count.
+    tick(479, 57)
+    assert alerts()[0]["title"] == "恢复待确认"
+    tick(480, 57)
+    assert alerts()[0]["title"] == "已恢复" and len(messages) == 3
+
+    tick(510, 55)
+    assert len(alerts()) == 2 and alerts()[0]["delivery"] == "仅站内"
+    assert len(messages) == 3
+    for seconds in range(540, 721, 30):
+        tick(seconds, 57)
+    assert alerts()[0]["title"] == "已恢复"
+    worker = monitor()
+    tick(1800, 55)  # Exactly thirty minutes from the first warning.
+    tick(3600, 55)  # A single active episode does not repeat at the cooldown boundary.
+    assert len(messages) == 4 and len(alerts()) == 3
+
+    market[symbol] = Market([*bars, Bar(day, 61, 54, 55)], "close")
+    market[other] = Market([*bars, Bar(day, 61, 57, 57)], "close")
+    worker.tick(start.replace(hour=15, minute=5))
+    assert len(messages) == 5 and "趋势走弱" in messages[-1]
+    assert len(alerts()) == 3 and alerts()[0]["title"] == "趋势走弱"
+    assert not (tmp_path / "user_data" / "portfolio_risk" / "events.json").exists()

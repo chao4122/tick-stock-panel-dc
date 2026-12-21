@@ -15,6 +15,7 @@ from fastapi import HTTPException
 from app.market_time import CN_TZ
 
 from .research import Report, accept_report, present_report
+from .risk_alerts import COOLDOWN, RISK_KIND, advance_alert, risk_key
 
 
 def encode(obj):
@@ -89,10 +90,6 @@ def read_lots(cur):
             if row[k]:
                 row[k] = row[k].isoformat()
     return rows
-
-
-def risk_key(lot):
-    return f"{lot['id']}:{lot['risk_revision']}"
 
 
 def write_lot(cur, payload, key, expected, delete=False, importing=False):
@@ -233,6 +230,80 @@ def put_state(cur, lot, state, number, now):
     )
 
 
+def event_history(cur):
+    cur.execute(
+        "SELECT event_id,lot_id AS id,symbol,occurred_at,state,label,note,delivery FROM tsp_risk_event "
+        "WHERE portfolio_id=1 AND archived_at IS NULL ORDER BY occurred_at DESC,event_id DESC LIMIT 80"
+    )
+    events = list(cur.fetchall())
+    for event in events:
+        event["at"] = local(event.pop("occurred_at"))
+    return events
+
+
+def recent_alert_attempts(cur, symbol, now):
+    cur.execute(
+        "SELECT state,MAX(occurred_at) AS latest FROM tsp_risk_event "
+        "WHERE portfolio_id=1 AND symbol=%s AND archived_at IS NULL AND occurred_at>%s "
+        "AND state IN %s AND delivery IN ('待发送','已投递','投递失败','投递结果未知') GROUP BY state",
+        (symbol, utc(now - COOLDOWN), tuple(RISK_KIND)),
+    )
+    attempts = {}
+    for row in cur.fetchall():
+        kind = RISK_KIND[row["state"]]
+        stamp = local(row["latest"])
+        attempts[kind] = max(stamp, attempts.get(kind, stamp))
+    return attempts
+
+
+def persist_alerts(cur, rows, now, push_enabled):
+    by_symbol = {}
+    for row in rows:
+        by_symbol.setdefault(row["lot"]["symbol"], []).append(row)
+    cur.execute("SELECT symbol,payload FROM tsp_risk_alert_state WHERE portfolio_id=1")
+    saved = {row["symbol"]: json.loads(row["payload"]) for row in cur.fetchall()}
+    changes, outgoing = False, []
+    for symbol in sorted(by_symbol.keys() | saved.keys()):
+        previous = saved.get(symbol)
+        symbol_rows = by_symbol.get(symbol, ())
+        if previous is None:
+            if not any(row["state"] in RISK_KIND for row in symbol_rows):
+                continue
+            previous = {"last_attempt": recent_alert_attempts(cur, symbol, now)}
+        progress, view, message = advance_alert(previous, symbol_rows, now, push_enabled)
+        active = previous.get("active")
+        if view is not None:
+            changes = True
+            if active is None:
+                insert_event(cur, {
+                    **view, "symbol": symbol, "at": now.isoformat(),
+                    "delivery": "待发送" if message else "仅站内",
+                }, digest(["holding-alert", symbol, now.isoformat()]))
+                event_id = cur.lastrowid
+                progress["active"]["event_id"] = event_id
+            else:
+                event_id = active["event_id"]
+                cur.execute(
+                    "UPDATE tsp_risk_event SET state=%s,label=%s,note=%s,delivery=COALESCE(%s,delivery) "
+                    "WHERE portfolio_id=1 AND event_id=%s",
+                    (view["state"], view["label"], view["note"], "待发送" if message else None, event_id),
+                )
+                if progress.get("active") and progress["active"]["highest"] != active["highest"]:
+                    cur.execute(
+                        "DELETE FROM tsp_mobile_signal_read WHERE portfolio_id=1 AND origin='risk' AND event_id=%s",
+                        (event_id,),
+                    )
+            if message:
+                outgoing.append({"event_id": event_id, "symbol": symbol, "text": message})
+        if progress != saved.get(symbol):
+            cur.execute(
+                "INSERT INTO tsp_risk_alert_state (portfolio_id,symbol,payload) VALUES(1,%s,%s) "
+                "ON DUPLICATE KEY UPDATE payload=%s",
+                (symbol, encode(progress), encode(progress)),
+            )
+    return changes, outgoing
+
+
 class SharedStore:
     def positions(self):
         with transaction() as cur:
@@ -271,41 +342,50 @@ class SharedStore:
             cur.execute(
                 "UPDATE tsp_risk_event SET delivery='投递结果未知' WHERE portfolio_id=1 AND delivery='待发送'"
             )
-            cur.execute(
-                "SELECT lot_id AS id,symbol,occurred_at,state,label,note,delivery FROM tsp_risk_event "
-                "WHERE portfolio_id=1 AND archived_at IS NULL ORDER BY occurred_at DESC,event_id DESC LIMIT 80"
-            )
-            events = list(cur.fetchall())
-            for e in events:
-                e["at"] = local(e.pop("occurred_at"))
-            return {"states": states, "events": events}
+            return {"states": states, "events": event_history(cur)}
 
-    def transition(self, positions, states, events, now):
+    def transition(self, positions, states, events, now, *, rows, notify):
+        from .mobile_store import read_preferences
+
         with transaction() as cur:
             revision(cur, lock=True)
             if positions != read_lots(cur):
                 return None
-            cur.execute("SELECT lot_id,transition_no FROM tsp_risk_state WHERE portfolio_id=1")
-            counts = {r["lot_id"]: r["transition_no"] for r in cur.fetchall()}
-            changed = {e["id"]: e for e in events}
-            keys = []
+            push_enabled = notify and read_preferences(cur).risk_push
+            history_changed, outgoing = persist_alerts(cur, rows, now, push_enabled)
+            cur.execute(
+                "SELECT lot_id,risk_revision,state,active,transition_no FROM tsp_risk_state WHERE portfolio_id=1"
+            )
+            prior = {r["lot_id"]: r for r in cur.fetchall()}
+            ordinary = {event["id"]: event for event in events if event["state"] not in RISK_KIND}
             for lot in positions:
                 state = states.get(risk_key(lot))
                 if not state:
                     continue
-                number = counts.get(lot["id"], 0)
-                event = changed.get(lot["id"])
+                before = prior.get(lot["id"], {})
+                number = before.get("transition_no", 0)
+                event = ordinary.get(lot["id"])
                 if event:
                     number += 1
-                    key = digest([risk_key(lot), number])
-                    insert_event(cur, event, key)
-                    keys.append(key)
-                put_state(cur, lot, state, number, now)
-            return keys
+                    pending = push_enabled and event["state"] == "target"
+                    insert_event(
+                        cur, {**event, "delivery": "待发送" if pending else "仅站内"},
+                        digest([risk_key(lot), number]),
+                    )
+                    history_changed = True
+                    if pending:
+                        outgoing.append({
+                            "event_id": cur.lastrowid, "symbol": event["symbol"],
+                            "text": f"{event['label']} · {event['note']}",
+                        })
+                if (event or before.get("risk_revision") != lot["risk_revision"]
+                        or any(before.get(key) != state[key] for key in ("state", "active"))):
+                    put_state(cur, lot, state, number, now)
+            return event_history(cur) if history_changed else None, outgoing
 
-    def delivered(self, keys, result):
+    def delivered(self, ids, result):
         with transaction() as cur:
             cur.executemany(
-                "UPDATE tsp_risk_event SET delivery=%s WHERE portfolio_id=1 AND event_key=%s",
-                [(result, k) for k in keys],
+                "UPDATE tsp_risk_event SET delivery=%s WHERE portfolio_id=1 AND event_id=%s AND delivery='待发送'",
+                [(result, event_id) for event_id in ids],
             )

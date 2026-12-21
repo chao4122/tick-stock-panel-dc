@@ -16,6 +16,7 @@ from app.strategy import lots
 from .engine import MAX_AGE, Market, evaluate, recover, session
 from .feeds import FUYAO_KEY_MISSING, SYMBOL
 from .public_feed import PublicFeed
+from .risk_alerts import risk_key
 
 logger = logging.getLogger(__name__)
 PRIORITY = ("stop", "confirmed", "warn", "missing", "wait", "target", "recovered", "new", "normal")
@@ -52,13 +53,13 @@ def notifier():
     return "配置无效", None
 
 
-def step(previous, row):
+def step(previous, row, *, recover_immediately=True):
     """A data gap must not erase an unresolved warning or create a fake recovery."""
     old = previous.get("state")
     active = previous.get("active")
     if row["phase"] in {"rest", "pending"}:
         return previous, row, False
-    if row["state"] == "normal" and (active in RISK or old == "recovered"):
+    if recover_immediately and row["state"] == "normal" and (active in RISK or old == "recovered"):
         row = recover(row)
     state = row["state"]
     changed = state != old and state not in {"normal", "new"}
@@ -130,7 +131,7 @@ class Monitor:
                 )
             )
             if self.store:
-                key = f"{p['id']}:{p['risk_revision']}"
+                key = risk_key(p)
             market = markets.get(
                 p["symbol"], Market([], "offline", issue="未获取有效行情，请核对数据源和代码")
             )
@@ -139,7 +140,7 @@ class Monitor:
             except (TypeError, ValueError, ArithmeticError, OSError):
                 row = evaluate(p, Market([], "offline", issue="数据格式异常，请核对该批次"), now)
             prior = self.book["states"].get(key, {})
-            states[key], row, changed = step(prior, row)
+            states[key], row, changed = step(prior, row, recover_immediately=self.store is None)
             rows.append(row)
             if changed:
                 events.append(
@@ -153,49 +154,49 @@ class Monitor:
                         "delivery": "仅站内",
                     }
                 )
-        send = self.send
-        if send and events and self.store:
-            from fastapi import HTTPException
-
-            from .mobile_store import preferences
-
-            try:
-                if not preferences().risk_push:
-                    send = None
-            except HTTPException:
-                send = None
-        if send:
-            for event in events:
-                event["delivery"] = "待发送"
-        if not self.store and positions != lots.load_all(self.directory):
-            self.wake.set()
-            return
-        book = {"states": states, "events": (events + self.book["events"])[:80]}
-        if book != self.book:
-            if self.store:
-                keys = self.store.transition(positions, states, events, now)
-                if keys is None:
-                    self.wake.set()
-                    return
-            else:
+        if self.store:
+            persisted = self.store.transition(positions, states, events, now, rows=rows, notify=self.send is not None)
+            if persisted is None:
+                self.wake.set()
+                return
+            history, outgoing = persisted
+            book = {"states": states, "events": self.book["events"] if history is None else history}
+        else:
+            if positions != lots.load_all(self.directory):
+                self.wake.set()
+                return
+            outgoing = []
+            if self.send:
+                for event in events:
+                    event["delivery"] = "待发送"
+                    outgoing.append({"symbol": event["symbol"], "text": f"{event['label']} · {event['note']}"})
+            book = {"states": states, "events": (events + self.book["events"])[:80]}
+            if book != self.book:
                 save(self.path, book)
+
         with self.lock:
             self.book = book
             self.at, self.failure = now, ""
             self.rows = sorted(rows, key=lambda r: PRIORITY.index(r["state"]))
-        if send and events:
-            # One digest for simultaneous changes. An adapter failure is visible on the mobile page.
-            lines = [f"{event['symbol']} · {event['label']} · {event['note']}" for event in events]
+
+        if self.send and outgoing:
+            lines = [f"{event['symbol']} · {event['text']}" for event in outgoing]
             try:
-                ok = send("持仓复核 " + now.strftime("%H:%M"), "\n".join(lines))
+                ok = self.send("持仓复核 " + now.strftime("%H:%M"), "\n".join(lines))
             except Exception:  # noqa: BLE001 -- isolate optional delivery adapters
                 ok = False
-            with self.lock:
-                for event in events:
-                    event["delivery"] = "已投递" if ok else "投递失败"
-                if self.store:
-                    self.store.delivered(keys, "已投递" if ok else "投递失败")
-                else:
+            result = "已投递" if ok else "投递失败"
+            if self.store:
+                ids = {event["event_id"] for event in outgoing}
+                self.store.delivered(ids, result)
+                with self.lock:
+                    for event in book["events"]:
+                        if event["event_id"] in ids:
+                            event["delivery"] = result
+            else:
+                with self.lock:
+                    for event in events:
+                        event["delivery"] = result
                     save(self.path, book)
 
     def snapshot(self, now):

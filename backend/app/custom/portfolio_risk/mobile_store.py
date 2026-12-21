@@ -11,8 +11,8 @@ from .shared import digest, encode, local, revision, transaction, utc
 
 SignalKind = Literal["risk", "movement", "strategy"]
 SIGNAL_LIMIT = 50
-RISK_STATES = ("stop", "confirmed", "warn", "wait", "target", "recovered")
-IMPORTANT_STATES = ("stop", "confirmed", "warn", "wait")
+RISK_STATES = ("stop", "confirmed", "warn", "wait", "target", "recovering", "recovered", "closed")
+IMPORTANT_STATES = ("stop", "confirmed", "warn", "wait", "recovering")
 
 
 class Preferences(BaseModel):
@@ -37,11 +37,15 @@ class ReadSignals(BaseModel):
         return {(kind, int(number)) for kind, number in (key.split(":") for key in self.ids)}
 
 
+def read_preferences(cur):
+    cur.execute("SELECT payload FROM tsp_mobile_preferences WHERE portfolio_id=1")
+    row = cur.fetchone()
+    return Preferences.model_validate_json(row["payload"]) if row else Preferences()
+
+
 def preferences():
     with transaction() as cur:
-        cur.execute("SELECT payload FROM tsp_mobile_preferences WHERE portfolio_id=1")
-        row = cur.fetchone()
-        return Preferences.model_validate_json(row["payload"]) if row else Preferences()
+        return read_preferences(cur)
 
 
 def save_preferences(value):

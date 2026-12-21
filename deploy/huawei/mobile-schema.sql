@@ -42,3 +42,12 @@ CREATE TABLE IF NOT EXISTS tsp_selection_batch (
     KEY ix_selection_latest (portfolio_id,strategy_id,as_of DESC,generated_at DESC,batch_id DESC),
     CONSTRAINT fk_selection_portfolio FOREIGN KEY (portfolio_id) REFERENCES tsp_portfolio (portfolio_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 按股票持久化合并事件、恢复计时和按等级冷却。已有事件继续使用原事件表。
+CREATE TABLE IF NOT EXISTS tsp_risk_alert_state (
+    portfolio_id BIGINT UNSIGNED NOT NULL,
+    symbol VARCHAR(12) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    payload JSON NOT NULL,
+    PRIMARY KEY (portfolio_id, symbol),
+    CONSTRAINT fk_risk_alert_portfolio FOREIGN KEY (portfolio_id) REFERENCES tsp_portfolio (portfolio_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

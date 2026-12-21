@@ -68,23 +68,21 @@ export default function MobileSignals({ onAnalyze, onStrategy }: {
         <button className="pr-outline" aria-expanded={settings} onClick={() => setSettings(!settings)}><Bell size={15} /> 提醒设置</button>
       </header>
       {settings && <NotificationSettings />}
-      <div className="pr-mobile-signal-toolbar">
-        <div className="pr-mobile-filters" role="group" aria-label="信号分类">
-          {(['all', ...Object.keys(labels)] as ('all' | SignalKind)[]).map((key) => (
-            <button key={key} className="pr-outline" aria-pressed={filter === key} onClick={() => setFilter(key)}>
-              {key === 'all' ? '全部' : labels[key]}
-            </button>
-          ))}
-        </div>
+      <div className="pr-mobile-filters pr-mobile-signal-toolbar" role="group" aria-label="信号分类">
+        {(['all', ...Object.keys(labels)] as ('all' | SignalKind)[]).map((key) => (
+          <button key={key} className="pr-outline" aria-pressed={filter === key} onClick={() => setFilter(key)}>
+            {key === 'all' ? '全部' : labels[key]}
+          </button>
+        ))}
+      </div>
+      <div className="pr-line pr-mobile-signal-meta">
         <label className="pr-mobile-signal-unread">
           <input type="checkbox" checked={unread} onChange={(event) => setUnread(event.target.checked)} />
           仅看未读
         </label>
-      </div>
-      <div className="pr-line pr-mobile-signal-meta">
-        {filter === 'movement' && query.data?.minute_status && <small>{query.data.minute_status}</small>}
         <button className="pr-ghost" disabled={!unreadIds.length || read.isPending} onClick={() => read.mutate(unreadIds)}>本页标为已读</button>
       </div>
+      {filter === 'movement' && query.data?.minute_status && <small>{query.data.minute_status}</small>}
       {query.isError && <p role="alert">{mobileError(query.error)} <button className="pr-ghost" onClick={() => void query.refetch()}>重试</button></p>}
       {read.isError && <p role="alert">{mobileError(read.error)}</p>}
       {!query.isError && (query.isPending ? <p>正在读取信号…</p> : !rows.length && <p className="pr-card">暂无符合条件的信号。</p>)}

@@ -47,6 +47,8 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 function HoldingCard({ row, edit, analyze }: { row: Row; edit?: () => void; analyze?: () => void }) {
   const { lot, state } = row
   const name = stockNameFor(lot.symbol, row.name)
+  const stopReference = lot.stop_pct > 0 ? lot.cost_price * (1 - lot.stop_pct / 100) : null
+  const showsStopReference = row.line == null && stopReference != null
   return (
     <article className="pr-card pr-position" data-state={state}>
       <div className="pr-line">
@@ -76,7 +78,7 @@ function HoldingCard({ row, edit, analyze }: { row: Row; edit?: () => void; anal
           成本收益<b>{pct(row.profit)}</b>
         </div>
         <div>
-          保护线<b>{fmt(row.line)}</b>
+          {showsStopReference ? '止损参考价' : '浮盈保护线'}<b>{fmt(row.line ?? stopReference)}</b>
         </div>
         <div>
           MA20<b>{fmt(row.ma20)}</b>
@@ -98,7 +100,7 @@ function HoldingCard({ row, edit, analyze }: { row: Row; edit?: () => void; anal
             {fmt(lot.cost_price)} / {lot.qty || '未登记'}
           </dd>
           <dt>止损参考价</dt>
-          <dd>{lot.stop_pct ? fmt(lot.cost_price * (1 - lot.stop_pct / 100)) : '未设置'}</dd>
+          <dd>{stopReference == null ? '未设置' : fmt(stopReference)}</dd>
           <dt>此前最高收盘</dt>
           <dd>{fmt(row.peak)}</dd>
           <dt>前一交易日 ATR14</dt>
@@ -113,7 +115,7 @@ function HoldingCard({ row, edit, analyze }: { row: Row; edit?: () => void; anal
           )}
         </dl>
         <small>
-          保护线取买入后最高收盘减 2 倍 ATR14 的历史最高值，高于成本才启用。可卖数需在券商端核对。
+          浮盈保护线取买入后最高收盘减 2 倍 ATR14 的历史最高值，高于成本才启用。可卖数需在券商端核对。
         </small>
       </details>
     </article>

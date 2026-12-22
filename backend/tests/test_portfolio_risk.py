@@ -134,6 +134,75 @@ def test_public_feed_hides_legacy_missing_fuyao_key_events(tmp_path):
     assert fuyao.snapshot(NOW)["events"][0] == key_event
 
 
+
+def test_public_close_wait_keeps_reference_and_confirms_after_retry(tmp_path):
+    lots.save_one(tmp_path, lots.normalize_lot(LOT))
+    symbol = LOT["symbol"]
+    at = datetime.combine(TODAY, time(15, 0), CN_TZ)
+    daily_ready = False
+    bars = [(bar.day, bar.high, bar.low, bar.close, bar.comparable) for bar in BARS]
+
+    def history(_http, _symbol):
+        return [*bars, (TODAY, 61, 54, 54, True)] if daily_ready else bars
+
+    client = SimpleNamespace(http=None, quotes=lambda _symbols: [{
+        "symbol": symbol, "last_price": 54, "timestamp": int(at.timestamp() * 1000),
+        "prev_close": 60, "name": "样本股票",
+    }])
+    messages = []
+    monitor = Monitor(
+        tmp_path, PublicFeed(client, history), "cloud",
+        ("test", lambda _title, message: messages.append(message)),
+    )
+    monitor.tick(at)
+    [pending] = monitor.snapshot(at)["rows"]
+    assert pending["lot"]["id"] == LOT["id"] and pending["lot"]["qty"] == LOT["qty"]
+    assert pending["phase"] == "pending" and pending["state"] == "missing" and pending["price"] is None
+    assert pending["reference"]["as_of"] == str(DAYS[-1])
+    assert pending["reference"]["price"] == 60 and pending["reference"]["profit"] == 20
+    assert pending["reference"]["line"] == 56 and pending["reference"]["ma20"] == 60
+
+    late = at + timedelta(minutes=15)
+    monitor.tick(late)
+    [pending] = monitor.snapshot(late)["rows"]
+    assert pending["phase"] == "pending" and pending["price"] is None
+    assert "腾讯未返回" in pending["note"] and pending["reference"]["price"] == 60
+    daily_ready = True
+    before_retry = late + timedelta(minutes=4, seconds=59)
+    monitor.tick(before_retry)
+    assert monitor.snapshot(before_retry)["rows"][0]["phase"] == "pending"
+    assert not messages
+
+    retry = late + timedelta(minutes=5)
+    monitor.tick(retry)
+    [closed] = monitor.snapshot(retry)["rows"]
+    assert closed["lot"] == pending["lot"]
+    assert closed["phase"] == "close" and closed["state"] == "confirmed"
+    assert closed["price"] == 54 and "reference" not in closed
+    assert len(messages) == 1
+
+
+def test_pending_snapshot_prefers_last_verified_intraday_quote(tmp_path):
+    lots.save_one(tmp_path, lots.normalize_lot(LOT))
+    close = datetime.combine(TODAY, time(15), CN_TZ)
+    last_live = close - timedelta(seconds=15)
+    live_quote = Quote(55.8, int(last_live.timestamp() * 1000))
+    market = Market(BARS, "live", live_quote)
+    feed = SimpleNamespace(read=lambda _symbols, _now: {LOT["symbol"]: market})
+    monitor = Monitor(tmp_path, feed, "local", ("test", None))
+
+    monitor.tick(last_live)
+    [transition] = monitor.snapshot(close)["rows"]
+    assert transition["price"] is None and transition["reference"]["price"] == 55.8
+
+    market = Market(BARS, "pending")
+    monitor.tick(close)
+    [pending] = monitor.snapshot(close)["rows"]
+    assert pending["price"] is None and pending["state"] == "missing"
+    assert pending["reference"]["price"] == 55.8
+    assert pending["reference"]["as_of"] == last_live.isoformat()
+
+
 def test_tsp_repository_read_only_and_stale():
     latest = pl.DataFrame(
         [

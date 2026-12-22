@@ -6,10 +6,10 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from app.market_time import CN_TZ
 from app.custom.portfolio_risk import mobile_ai, mobile_selection, mobile_store
 from app.custom.portfolio_risk.intraday import find_moves
 from app.custom.portfolio_risk.mobile_routes import mobile_routes
+from app.market_time import CN_TZ
 
 
 def bar(price, volume=10):
@@ -93,11 +93,18 @@ def test_analysis_snapshot_supplies_cited_dates_and_checks_target(monkeypatch):
     worker = SimpleNamespace(snapshot=lambda now: {
         "checked_at": "2026-12-18T14:07:00+08:00",
         "rows": [{"lot": {"symbol": "600001.SH", "qty": 500}, "as_of": "2026-12-18T14:06:00+08:00",
-                  "state": "warn", "price": 21.0, "line": 22.0}],
+                  "state": "warn", "price": 21.0, "line": 22.0, "atr": 1.2, "peak": 25.0},
+                 {"lot": {"symbol": "600001.SH"}, "phase": "pending", "price": None,
+                  "reference": {"as_of": "2026-12-17", "price": 21.5, "atr": 1.3}}],
     })
     facts, sources = mobile_ai.evidence(mobile_ai.Ask(symbol="600001.SH"), worker, None)
     assert facts["holdings"][0]["line"] == 22.0
+    assert facts["holdings"][0]["atr"] == 1.2
+    assert facts["holdings"][0]["peak"] == 25.0
     assert "qty" not in facts["holdings"][0]
-    assert sources == [{"label": "持仓风控", "at": "2026-12-18T14:07:00+08:00"}]
+    assert facts["holdings"][1]["price"] is None
+    assert facts["holdings"][1]["reference"]["price"] == 21.5
+    assert sources == [{"label": "持仓风控", "at": "2026-12-18T14:07:00+08:00"},
+                       {"label": "持仓参考行情", "at": "2026-12-17"}]
     with pytest.raises(HTTPException):
         mobile_ai.evidence(mobile_ai.Ask(symbol="600002.SH"), worker, None)

@@ -1,11 +1,21 @@
 """Targeted, unadjusted Tencent daily history for the lightweight portfolio service."""
 
 from datetime import date
+from typing import NamedTuple
 
 from app.plugins.sina_public.client import check_bar, number, wire
 
 
-def daily_history(client, symbol):
+class DailyBar(NamedTuple):
+    day: date
+    high: float
+    low: float
+    close: float
+    comparable: bool
+    volume: float
+
+
+def daily_bars(client, symbol):
     key = wire(symbol)
     response = client.get(
         f"https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param={key},day,,,260,",
@@ -26,5 +36,9 @@ def daily_history(client, symbol):
         if not volume:
             continue
         check_bar(open_, high, low, close)
-        result.append((day, high, low, close, not any(row[6:])))
+        result.append(DailyBar(day, high, low, close, not any(row[6:]), volume))
     return result
+
+
+def daily_history(client, symbol):
+    return [(bar.day, bar.high, bar.low, bar.close, bar.comparable) for bar in daily_bars(client, symbol)]

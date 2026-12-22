@@ -9,7 +9,7 @@
 .pr-wrap .pr-mobile-shortcut:hover { background: #ffffff12; }
 .pr-wrap.pr-mobile .pr-mobile-nav {
   position: fixed; z-index: 10; inset: auto 0 0; width: min(100%,680px); margin: 0 auto;
-  display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 4px;
+  display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 4px;
   padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); background: var(--pr-card, white);
   border: 1px solid var(--pr-border, #dce7e3); border-radius: 14px 14px 0 0; box-shadow: 0 -4px 16px #13393411;
 }
@@ -76,3 +76,12 @@
 .pr-ai-answer table { display: block; overflow-x: auto; border-collapse: collapse; font-size: 13px; }
 .pr-ai-answer :is(th, td) { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: start; }
 .pr-wrap .pr-ai-sources { margin: 14px 0 0; text-align: start; }
+.pr-task-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.pr-wrap .pr-task-actions button { min-height: 44px; padding-inline: 5px; font-size: 13px; }
+.pr-task-card { gap: 8px; }
+.pr-task-card .pr-badge[data-task-status="failed"] { background: #fff0d9; color: #82470c; }
+.pr-task-card .pr-badge[data-task-status="running"] { background: #dceee9; color: #156256; }
+.pr-task-card > button { align-self: flex-start; }
+.pr-task-result summary { cursor: pointer; color: var(--teal); font-weight: 600; }
+.pr-task-result > small { display: block; margin-top: 6px; }
+.pr-task-stock { display: grid; gap: 4px; margin-top: 8px; }

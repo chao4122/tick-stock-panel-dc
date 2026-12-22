@@ -42,6 +42,13 @@ class PublicFeed:
         self.cache[key] = bars
         return bars
 
+    def _pending(self, symbol, end, now, issue=""):
+        try:
+            bars = self._history(symbol, end, now)
+        except FEED_ERRORS:
+            bars = []
+        return Market(bars, "pending", issue=issue)
+
     def read(self, symbols, now):
         if not symbols:
             return {}
@@ -52,15 +59,16 @@ class PublicFeed:
         phase = session(now)
         if today.weekday() >= 5 or today in announced_weekday_closures():
             phase = "rest"
-        if phase == "pending":
-            if now.time() < time(15, 15):
-                return {s: Market([], "pending") for s in symbols}
+        if phase == "pending" and now.time() >= time(15, 15):
             phase = "close"
-        end = today if phase == "close" else previous_day(today)
-        keys = {(s, end) for s in symbols}
+        prior_day = previous_day(today)
+        end = today if phase == "close" else prior_day
+        keys = {(s, day) for s in symbols for day in (end, prior_day)}
         self.cache = {k: v for k, v in self.cache.items() if k in keys}
         self.retry_at = {k: v for k, v in self.retry_at.items() if k in keys}
         self.confirmed = {k: v for k, v in self.confirmed.items() if k in keys}
+        if phase == "pending":
+            return {s: self._pending(s, prior_day, now) for s in symbols}
         result = {}
         for s in symbols:
             if phase == "close" and (s, end) in self.confirmed:
@@ -71,7 +79,8 @@ class PublicFeed:
             except FEED_ERRORS:
                 bars = []
             if not bars:
-                result[s] = _issue("腾讯未返回最近完整日线，暂停信号")
+                issue = "腾讯未返回最近完整日线，暂停信号"
+                result[s] = self._pending(s, prior_day, now, issue) if phase == "close" else _issue(issue)
             elif phase == "rest":
                 result[s] = Market(bars, phase)
         wanted = [s for s in symbols if s not in result]
@@ -85,7 +94,8 @@ class PublicFeed:
             r = quotes.get(s)
             bars = self.cache[(s, end)]
             if not r:
-                result[s] = _issue("新浪行情缺失或停牌，暂停信号")
+                issue = "新浪行情缺失或停牌，暂停信号"
+                result[s] = self._pending(s, prior_day, now, issue) if phase == "close" else _issue(issue)
                 continue
             q = Quote(r["last_price"], r["timestamp"], r["prev_close"], r["name"])
             if phase == "close" and (
@@ -94,7 +104,7 @@ class PublicFeed:
                 or len(bars) < 2
                 or abs(bars[-2].close - q.previous) > 0.011
             ):
-                result[s] = _issue("收盘时间、收盘价或昨收未通过交叉核验")
+                result[s] = self._pending(s, prior_day, now, "收盘时间、收盘价或昨收未通过交叉核验")
                 self.cache.pop((s, end), None)
                 continue
             result[s] = Market(bars, phase, q)

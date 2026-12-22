@@ -16,20 +16,30 @@ export function useMobileStrategies(enabled: boolean) {
 
 export function PublishSelections() {
   const mutation = useMutation({ mutationFn: mobileApi.publishSelections })
+  const indicators = useMutation({ mutationFn: mobileApi.publishIndicators })
+  const busy = mutation.isPending || indicators.isPending
   const failed = Object.entries(mutation.data?.failures ?? {})
   const outcomes = Object.values(mutation.data?.outcomes ?? {})
   return (
     <section className="pr-card pr-stack">
       <div className="pr-line pr-mobile-head">
         <div><h2>手机策略选股</h2><small>使用本机已收盘日线计算，每个策略发布最多 5 只到云端。</small></div>
-        <button className="pr-action" disabled={mutation.isPending} onClick={() => mutation.mutate()}>
-          {mutation.isPending ? '正在计算并发布…' : '计算并发布选股'}
-        </button>
+        <div className="pr-mobile-filters">
+          <button className="pr-action" disabled={busy} onClick={() => mutation.mutate()}>
+            {mutation.isPending ? '正在计算并发布…' : '计算并发布选股'}
+          </button>
+          <button className="pr-outline" disabled={busy} onClick={() => indicators.mutate()}>
+            {indicators.isPending ? '正在同步指标…' : '同步 AI 日线指标'}
+          </button>
+        </div>
       </div>
       {mutation.isError && <p role="alert">{mobileError(mutation.error)}</p>}
       {mutation.data && <p role="status">{mutation.data.as_of} · 已发布 {outcomes.filter((v) => v === 'published').length} 项 ·
         无需更新 {outcomes.filter((v) => v === 'unchanged').length} 项 · 云端已有更新 {outcomes.filter((v) => v === 'older').length} 项</p>}
       {failed.map(([strategy, reason]) => <small key={strategy}>{mutation.data?.labels?.[strategy] ?? strategy} · {reason}</small>)}
+      {indicators.isError && <p role="alert">{mobileError(indicators.error)}</p>}
+      {indicators.data && <p role="status">日线最新 {indicators.data.as_of} · 已同步 {indicators.data.received} 只
+        {indicators.data.skipped.length > 0 && ` · ${indicators.data.skipped.length} 只日线不足`}</p>}
     </section>
   )
 }

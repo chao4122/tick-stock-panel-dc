@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import secrets
 import threading
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import date
 from pathlib import Path
 
@@ -75,12 +76,23 @@ async def lifespan(app):
 
             minute_watch = MinuteWatch(worker)
     app.state.portfolio_minute_watch = minute_watch
+    task_loop = None
+    app.state.portfolio_tasks = None
     worker.start()
     if minute_watch:
         minute_watch.start()
+    if store:
+        from .mobile_tasks import MobileTasks
+
+        app.state.portfolio_tasks = MobileTasks(worker)
+        task_loop = asyncio.create_task(app.state.portfolio_tasks.run())
     try:
         yield
     finally:
+        if task_loop:
+            task_loop.cancel()
+            with suppress(asyncio.CancelledError):
+                await task_loop
         if minute_watch:
             minute_watch.close()
         worker.close()

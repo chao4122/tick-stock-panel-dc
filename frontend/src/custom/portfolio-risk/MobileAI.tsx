@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { useInfiniteQuery, useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, Settings2, Sparkles } from 'lucide-react'
 import { MarkdownRenderer } from '@/components/financials/MarkdownRenderer'
 import { stockLabel } from '@/lib/stockNames'
-import { mobileApi, mobileKeys, mobileError, mobileTime, type AnalysisTopic, type ModelDraft } from './mobileApi'
+import { mobileApi, mobileKeys, mobileError, mobileTime, type AnalysisReport, type AnalysisTopic, type ModelDraft } from './mobileApi'
 import { useMobileStrategies } from './MobileStrategies'
 import type { Row } from './api'
 
-const topics: Record<AnalysisTopic, string> = { risk: '风险体检', trend: '趋势观察', selection: '入选依据' }
+export const topics: Record<AnalysisTopic, string> = { risk: '风险体检', trend: '趋势观察', selection: '入选依据' }
 export type AnalysisTarget = { symbol: string; strategyId?: string; batchId?: string; signalId?: string }
 
 function ModelForm({ close }: { close: () => void }) {
@@ -62,12 +62,26 @@ function ModelForm({ close }: { close: () => void }) {
   )
 }
 
+export function ReportBody({ report }: { report: AnalysisReport }) {
+  return (
+    <>
+      <div className="pr-ai-answer">
+        <MarkdownRenderer content={report.analysis.replace(/^[\t ]*\*\*([^*\r\n]+)\*\*[\t ]*(?=\r?$)/gm, '### $1')} />
+      </div>
+      {report.sources.length > 0 && <footer className="pr-ai-sources">
+        {report.sources.map((source, i) => <small key={i}>{source.label} · {source.at || '时间待核验'}</small>)}
+      </footer>}
+    </>
+  )
+}
+
 function AnalysisReports() {
   const history = useInfiniteQuery({
     queryKey: mobileKeys.reports,
     queryFn: ({ pageParam }) => mobileApi.reports(pageParam),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor ?? undefined,
+    refetchOnMount: 'always',
     retry: false,
   })
   const reports = history.data?.pages.flatMap((page) => page.reports) ?? []
@@ -87,12 +101,7 @@ function AnalysisReports() {
             </span>
             <ChevronDown size={16} aria-hidden="true" />
           </summary>
-          <div className="pr-ai-answer">
-            <MarkdownRenderer content={report.analysis.replace(/^[\t ]*\*\*([^*\r\n]+)\*\*[\t ]*(?=\r?$)/gm, '### $1')} />
-          </div>
-          {report.sources.length > 0 && <footer className="pr-ai-sources">
-            {report.sources.map((source, i) => <small key={i}>{source.label} · {source.at || '时间待核验'}</small>)}
-          </footer>}
+          <ReportBody report={report} />
         </details>
       ))}
       {history.hasNextPage && !history.isFetchNextPageError && <button className="pr-outline" disabled={history.isFetching}
@@ -101,19 +110,20 @@ function AnalysisReports() {
   )
 }
 
-export default function MobileAI({ target, holdings }: { target: AnalysisTarget | null; holdings: Row[] }) {
+export default function MobileAI({ target, holdings, onTasks }: {
+  target: AnalysisTarget | null; holdings: Row[]; onTasks: () => void
+}) {
   const client = useQueryClient()
   const model = useQuery({ queryKey: mobileKeys.model, queryFn: mobileApi.model, retry: false })
   const selections = useMobileStrategies(true)
   const [setup, setSetup] = useState(false)
   const [choice, setChoice] = useState(target?.symbol ?? '')
   const [topic, setTopic] = useState<AnalysisTopic>(target?.strategyId ? 'selection' : 'risk')
-  const pending = useIsMutating({ mutationKey: mobileKeys.analyze }) > 0
   const reply = useMutation({
-    mutationKey: mobileKeys.analyze,
-    mutationFn: mobileApi.analyze,
-    onSuccess: () => client.invalidateQueries({ queryKey: mobileKeys.reports }),
+    mutationFn: mobileApi.submitTask,
+    onSuccess: () => client.invalidateQueries({ queryKey: mobileKeys.tasks }),
   })
+  const pending = reply.isPending
   const symbols = useMemo(() => {
     const options = new Map<string, string>()
     if (target) options.set(target.symbol, '')
@@ -131,10 +141,11 @@ export default function MobileAI({ target, holdings }: { target: AnalysisTarget 
     event.preventDefault()
     if (pending || !symbol || !model.data?.configured) return
     const context = symbol === target?.symbol ? target : null
-    const match = selections.data?.strategies.find((s) => s.latest?.picks.some((p) => p.symbol === symbol))
-    reply.mutate({ symbol, topic, strategy_id: context?.strategyId || (topic === 'selection' ? match?.id : undefined),
-      batch_id: context?.batchId || (topic === 'selection' ? match?.latest?.batch_id : undefined),
-      signal_id: context?.signalId })
+    const fromStrategy = topic === 'selection' || (!context?.signalId && !holdings.some(row => row.lot.symbol === symbol))
+    const match = fromStrategy ? selections.data?.strategies.find(s => s.latest?.picks.some(p => p.symbol === symbol)) : undefined
+    reply.mutate({ kind: 'analysis', ask: { symbol, topic, strategy_id: context?.strategyId ?? match?.id,
+      batch_id: context?.batchId ?? match?.latest?.batch_id,
+      signal_id: context?.signalId } })
   }
   return (
     <section className="pr-stack" aria-label="AI 分析">
@@ -158,8 +169,12 @@ export default function MobileAI({ target, holdings }: { target: AnalysisTarget 
           ))}
         </div>
         <button type="submit" className="pr-action" disabled={!symbol || !model.data?.configured || pending}>
-          <Sparkles size={16} /> {pending ? '正在分析…' : '生成分析'}
+          <Sparkles size={16} /> {pending ? '正在提交…' : '生成分析'}
         </button>
+        {reply.isSuccess && <div className="pr-line">
+          <small role="status">任务已提交，可离开页面。</small>
+          <button type="button" className="pr-ghost" onClick={onTasks}>查看任务</button>
+        </div>}
       </form>
       {reply.isError && <p role="alert">{mobileError(reply.error)}</p>}
       <AnalysisReports />

@@ -9,6 +9,7 @@ import {
   Check,
   ChevronRight,
   Download,
+  ListChecks,
   ListFilter,
   FileUp,
   LogOut,
@@ -32,6 +33,7 @@ import { stockDirectory } from './stockDirectory'
 import MobileSignals, { useMobileSignals } from './MobileSignals'
 import MobileStrategies, { PublishSelections } from './MobileStrategies'
 import MobileAI, { type AnalysisTarget } from './MobileAI'
+import MobileTasks from './MobileTasks'
 import './risk.css'
 import './mobile.css'
 
@@ -47,7 +49,8 @@ function HoldingCard({ row, edit, analyze }: { row: Row; edit: () => void; analy
   const { lot, state } = row
   const name = stockNameFor(lot.symbol, row.name)
   const stopReference = lot.stop_pct > 0 ? lot.cost_price * (1 - lot.stop_pct / 100) : null
-  const showsStopReference = row.line == null && stopReference != null
+  const metrics = row.reference ?? row
+  const showsStopReference = metrics.line == null && stopReference != null
   return (
     <article className="pr-card pr-position" data-state={state}>
       <div className="pr-line">
@@ -69,18 +72,19 @@ function HoldingCard({ row, edit, analyze }: { row: Row; edit: () => void; analy
       </small>
       <div className="pr-metrics">
         <div>
-          最新价<b>{fmt(row.price)}</b>
+          {row.reference ? '参考价' : '最新价'}<b>{fmt(metrics.price)}</b>
         </div>
         <div>
-          成本收益<b>{pct(row.profit)}</b>
+          成本收益<b>{pct(metrics.profit)}</b>
         </div>
         <div>
-          {showsStopReference ? '止损参考价' : '浮盈保护线'}<b>{fmt(row.line ?? stopReference)}</b>
+          {showsStopReference ? '止损参考价' : '浮盈保护线'}<b>{fmt(metrics.line ?? stopReference)}</b>
         </div>
         <div>
-          MA20<b>{fmt(row.ma20)}</b>
+          MA20<b>{fmt(metrics.ma20)}</b>
         </div>
       </div>
+      {row.reference && <small>参考行情 · {clock(row.reference.as_of)}</small>}
       <p className="pr-callout">
         {row.note} {row.restricted && ' 当日买入份额不可卖。'}
       </p>
@@ -99,11 +103,11 @@ function HoldingCard({ row, edit, analyze }: { row: Row; edit: () => void; analy
           <dt>止损参考价</dt>
           <dd>{stopReference == null ? '未设置' : fmt(stopReference)}</dd>
           <dt>此前最高收盘</dt>
-          <dd>{fmt(row.peak)}</dd>
+          <dd>{fmt(metrics.peak)}</dd>
           <dt>前一交易日 ATR14</dt>
-          <dd>{fmt(row.atr, 3)}</dd>
+          <dd>{fmt(metrics.atr, 3)}</dd>
           <dt>浮盈回吐</dt>
-          <dd>{row.giveback == null ? '—' : fmt(row.giveback) + ' 个百分点'}</dd>
+          <dd>{metrics.giveback == null ? '—' : fmt(metrics.giveback) + ' 个百分点'}</dd>
           {row.phase === 'close' && (
             <>
               <dt>下一交易日保护线</dt>
@@ -649,8 +653,8 @@ export default function Page({ standalone = false }: { standalone?: boolean }) {
         </section>}
         {data.issue && (!mobile || tab === 0) && <p role="alert">{data.issue}</p>}
         <nav className={mobile ? 'pr-mobile-nav' : undefined} aria-label={mobile ? '手机看板' : '持仓风控'}>
-          {(mobile ? ['持仓预警', '策略选股', '信号提醒', 'AI 分析'] : tabs).map((t, i) => {
-            const Icon = [ShieldCheck, ListFilter, Bell, Sparkles][i]
+          {(mobile ? ['持仓预警', '策略选股', '信号提醒', 'AI 分析', '任务'] : tabs).map((t, i) => {
+            const Icon = [ShieldCheck, ListFilter, Bell, Sparkles, ListChecks][i]
             return (
             <button
               key={t}
@@ -694,7 +698,8 @@ export default function Page({ standalone = false }: { standalone?: boolean }) {
           onAnalyze={(symbol, id, batchId) => analyze({ symbol, strategyId: id, batchId })} />}
         {mobile && tab === 2 && <MobileSignals onAnalyze={(symbol, signalId) => analyze({ symbol, signalId })}
           onStrategy={(id) => { setStrategyId(id); setTab(1) }} />}
-        {mobile && tab === 3 && <MobileAI target={analysisTarget} holdings={data.rows} />}
+        {mobile && tab === 3 && <MobileAI target={analysisTarget} holdings={data.rows} onTasks={() => setTab(4)} />}
+        {mobile && tab === 4 && <MobileTasks onAnalysis={() => { setAnalysisTarget(null); setTab(3) }} />}
         {!mobile && tab === 1 && (
           <section className="pr-card">
             <div className="pr-line">

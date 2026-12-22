@@ -1,26 +1,32 @@
 """Integration test. Explicit opt-in creates a disposable, loopback-only MySQL."""
 
+import asyncio
 import json
 import os
 import secrets
 import subprocess
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import polars as pl
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.config import settings
-from app.custom.portfolio_risk import cloud, mobile_ai, mobile_store
+from app.custom.portfolio_risk import (
+    cloud, cloud_indicators, create_router, daily_indicators, mobile_ai, mobile_routes, mobile_store, mobile_tasks, monitor,
+)
 from app.custom.portfolio_risk.client import ROOT, CloudClient
 from app.custom.portfolio_risk.engine import Bar, Market, Quote
 from app.custom.portfolio_risk.migrate import migrate
 from app.custom.portfolio_risk.monitor import Monitor
 from app.custom.portfolio_risk.shared import SharedStore, transaction, write_lot
-from app.market_time import CN_TZ
+from app.market_time import CN_TZ, cn_now
+from app.repository import DataStore, KlineRepository
 from app.services import auth
 
 
@@ -133,6 +139,190 @@ def test_ai_reports_survive_a_new_session_and_are_paginated(mysql, tmp_path, mon
         assert len({report["id"] for report in saved}) == 11
         assert saved[0]["name"] == "测试标的"
         assert other_device.get(path, params={"before": 0}).status_code == 422
+
+
+def test_pc_daily_indicators_sync_to_mobile_ai(mysql, tmp_path, monkeypatch):
+    monkeypatch.setenv("TSP_PORTFOLIO_STORAGE", "mysql")
+    monkeypatch.setenv("TSP_RISK_PROVIDER", "fuyao")
+    monkeypatch.delenv("FUYAO_API_KEY", raising=False)
+    monkeypatch.delenv("TSP_RISK_NOTIFY", raising=False)
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    monkeypatch.setattr(settings, "auth_password", secrets.token_hex(16))
+    auth.invalidate_runtime_caches()
+    with transaction() as cur:
+        cur.execute("INSERT INTO tsp_portfolio (portfolio_id,display_name) VALUES(1,'Test')")
+
+    holding, candidate = "600519.SH", "000001.SZ"
+    pc_data = tmp_path / "pc"
+    pc_repo = KlineRepository(DataStore(pc_data, defer_database=True))
+    start = date(2024, 11, 1)
+    days = [start + timedelta(days=i) for i in range(50) if (start + timedelta(days=i)).weekday() < 5]
+    pc_repo.append_enriched(pl.DataFrame([
+        {"symbol": symbol, "date": day, "close": 20.0 + index, "volume": 100.0 + index}
+        for index, day in enumerate(days) for symbol in (holding, candidate)
+    ]))
+    model = AsyncMock(return_value="### 核心结论\n测试内容")
+    monkeypatch.setattr(mobile_ai, "get_config", lambda: {"model": "demo"})
+    monkeypatch.setattr(mobile_ai, "call", model)
+
+    with TestClient(cloud.app) as phone:
+        assert phone.post(ROOT + "/ai/indicators", json={}).status_code == 401
+        assert phone.post("/api/auth/login", json={"password": settings.auth_password}).is_success
+        position = dict(symbol=holding, cost_price=25, qty=100, stop_pct=5, buy_date="2024-11-05")
+        assert phone.post("/api/lots", headers={"Idempotency-Key": "test-ai-indicator-lot"}, json=position).is_success
+        result = phone.post(ROOT + "/selections", json={
+            "as_of": str(days[-1]), "generated_at": cn_now().isoformat(),
+            "batches": [{"strategy_id": "oversold_bounce", "version": "a" * 64, "rules": "测试设置",
+                         "picks": [{"symbol": candidate, "reason": "测试候选"}]}],
+        })
+        assert result.is_success
+
+        monkeypatch.setenv("TSP_CLOUD_URL", "http://127.0.0.1:3018")
+        monkeypatch.setenv("TSP_CLOUD_PASSWORD", settings.auth_password)
+        pc = CloudClient(pc_data)
+        pc.http.close()
+        pc.http = phone
+        desktop = FastAPI()
+        desktop.state.repo = pc_repo
+        desktop.state.portfolio_risk = pc
+        desktop.include_router(create_router())
+        result = TestClient(desktop).post(ROOT + "/ai/indicators/publish")
+        assert result.json() == {"as_of": str(days[-1]), "received": 2, "skipped": []}
+
+        saved = daily_indicators.read_summary(candidate, days[-1])
+        assert daily_indicators.read_summary(candidate, days[-2]) is None
+        older = datetime.combine(days[-1], datetime.min.time(), CN_TZ).replace(hour=16)
+        stale = {**saved, "ma20": 1}
+        body = {"generated_at": older.isoformat(), "rows": [stale]}
+        assert phone.post(ROOT + "/ai/indicators", json=body).is_success
+        assert daily_indicators.read_summary(candidate, days[-1]) == saved
+        assert phone.post(ROOT + "/ai/indicators", json={
+            **body, "generated_at": older.replace(hour=14).isoformat(),
+        }).status_code == 422
+
+        response = phone.post(ROOT + "/ai/analyze", json={"symbol": holding, "topic": "risk"})
+        assert response.is_success
+        assert {"label": "PC 收盘日线指标（前复权）", "at": str(days[-1])} in response.json()["sources"]
+        evidence = json.loads(model.await_args.args[1][-1]["content"])["证据"]
+        assert evidence["daily_indicators"]["ma20"] == pytest.approx(20 + len(days) - 1 - 9.5)
+        assert evidence["daily_indicators"]["price_basis"] == "qfq"
+        assert evidence["daily_indicators"]["bars"] == len(days)
+
+        response = phone.post(ROOT + "/ai/analyze", json={
+            "symbol": candidate, "topic": "selection", "strategy_id": "oversold_bounce",
+        })
+        assert response.is_success
+        evidence = json.loads(model.await_args.args[1][-1]["content"])["证据"]
+        assert evidence["daily_indicators"]["as_of"] == evidence["selection"]["as_of"]
+
+
+def test_phone_jobs_run_without_pc_and_persist_in_mysql(mysql, tmp_path, monkeypatch):
+    monkeypatch.setenv("TSP_PORTFOLIO_STORAGE", "mysql")
+    monkeypatch.delenv("TSP_RISK_NOTIFY", raising=False)
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    monkeypatch.setattr(settings, "auth_password", secrets.token_hex(16))
+    auth.invalidate_runtime_caches()
+    close = datetime(2024, 12, 16, 15, 35, tzinfo=CN_TZ)
+    start = time.monotonic()
+    clock = lambda: close + timedelta(seconds=time.monotonic() - start)
+    for module in (mobile_tasks, mobile_routes, monitor):
+        monkeypatch.setattr(module, "cn_now", clock)
+
+    symbol = "300570.SZ"
+    days = sorted(close.date() - timedelta(days=ago) for ago in range(60)
+                  if daily_indicators._is_session(close.date() - timedelta(days=ago)))
+    history = [[str(day), 40 + i, 40 + i, 41 + i, 39 + i, 100 + i] for i, day in enumerate(days)]
+    bars = [Bar(day, row[3], row[4], row[2]) for day, row in zip(days, history, strict=True)]
+    stamp = int(close.replace(minute=0).timestamp() * 1000)
+    quote = {"symbol": symbol, "name": "测试标的", "timestamp": stamp,
+             "last_price": history[-1][2], "prev_close": history[-2][2]}
+    quotes = [quote]
+    fake_response = SimpleNamespace(
+        raise_for_status=lambda: None, json=lambda: {"code": 0, "data": {"sz300570": {"day": history}}},
+    )
+    monkeypatch.setattr(cloud_indicators, "PublicClient", lambda: SimpleNamespace(
+        quotes=lambda _symbols: quotes, http=SimpleNamespace(get=lambda *_a, **_kw: fake_response), close=lambda: None,
+    ))
+    monkeypatch.setattr(cloud, "market_feed", lambda: SimpleNamespace(
+        read=lambda *_: {symbol: Market(bars, "close", Quote(quote["last_price"], stamp, quote["prev_close"], quote["name"]))},
+        close=lambda: None,
+    ))
+    monkeypatch.setattr(mobile_ai, "get_config", lambda: {"model": "test"})
+    analyzed = []
+
+    async def slow_model(config, messages, *, limit):
+        analyzed.append(json.loads(messages[-1]["content"]))
+        while len(analyzed) == 1 and not released:
+            await asyncio.sleep(0.02)
+        return "### 核心结论\n包含日期的测试报告"
+
+    released = False
+    monkeypatch.setattr(mobile_ai, "call", slow_model)
+    with transaction() as cur:
+        cur.execute("INSERT INTO tsp_portfolio (portfolio_id,display_name) VALUES(1,'Test')")
+        write_lot(cur, {"id": "lot_test", "symbol": symbol, "cost_price": 60, "qty": 100, "stop_pct": 5,
+                       "target_pct": 0, "buy_date": "2024-12-10", "remind_date": None, "lead_days": 0},
+                  "test-task-lot", None, importing=True)
+    mobile_tasks.schedule(close.replace(minute=34))
+    assert mobile_tasks.recent() == {"tasks": []}
+
+    def login(phone):
+        assert phone.post("/api/auth/login", json={"password": settings.auth_password}).is_success
+
+    def wait_for(phone, kind, status):
+        end = time.monotonic() + 12
+        while time.monotonic() < end:
+            tasks = phone.get(ROOT + "/tasks").json()["tasks"]
+            if match := next((task for task in tasks if task["kind"] == kind and task["status"] == status), None):
+                return match
+            time.sleep(0.1)
+        pytest.fail(f"{kind} did not reach {status}: {tasks!r}")
+
+    with TestClient(cloud.app) as phone:
+        assert phone.get(ROOT + "/tasks").status_code == 401
+        login(phone)
+        daily = wait_for(phone, "daily_indicators", "succeeded")
+        assert daily["result"] == {"as_of": str(close.date()), "updated": 1, "missing": []}
+        summary = daily_indicators.read_summary(symbol, close.date())
+        assert summary["price_basis"] == "raw"
+        assert summary["ma20"] == pytest.approx(history[-1][2] - 9.5)
+        assert all(summary[field] is not None for field in ("macd_hist", "rsi_14", "vol_ratio_5d"))
+
+        request = {"kind": "analysis", "ask": {"symbol": symbol}}
+        pending = phone.post(ROOT + "/tasks", json=request)
+        assert pending.status_code == 202
+        job = wait_for(phone, "analysis", "running")
+        assert job["id"] == pending.json()["id"]
+        assert phone.post(ROOT + "/tasks", json=request).json()["id"] == job["id"]
+        assert phone.post(ROOT + "/tasks", json={"kind": "review"}).status_code == 202
+        phone.cookies.clear()
+        assert phone.get(ROOT + "/tasks").status_code == 401
+        released = True
+        login(phone)
+        done = wait_for(phone, "analysis", "succeeded")
+        assert done["id"] == job["id"]
+        assert analyzed[0]["证据"]["daily_indicators"] == summary
+        assert "测试报告" in phone.get(ROOT + "/ai/reports/" + done["result"]["report_id"]).json()["analysis"]
+        review = wait_for(phone, "review", "succeeded")
+        assert review["result"]["rows"][0]["symbol"] == symbol
+
+        pc_summary = {**summary, "price_basis": "qfq", "ma20": 55}
+        daily_indicators.store_summaries(daily_indicators.Publish(
+            generated_at=close, rows=[daily_indicators.DailySummary(**pc_summary)],
+        ), clock())
+        cloud_indicators.refresh([symbol], close.date(), clock())
+        assert daily_indicators.read_summary(symbol, close.date()) == pc_summary
+        quotes[:] = [{**quote, "last_price": 1}]
+        rejected = cloud_indicators.refresh([symbol], close.date(), clock())
+        assert rejected["updated"] == 0 and rejected["missing"][0]["symbol"] == symbol
+
+    with TestClient(cloud.app) as phone:
+        login(phone)
+        assert wait_for(phone, "analysis", "succeeded")["id"] == job["id"]
+        assert wait_for(phone, "review", "succeeded")["id"] == review["id"]
+        daily_jobs = [task for task in phone.get(ROOT + "/tasks").json()["tasks"] if task["kind"] == "daily_indicators"]
+        assert daily_jobs == [daily]
+        assert len(analyzed) == 1
 
 
 def test_shared_devices_and_migration(mysql, tmp_path, monkeypatch):

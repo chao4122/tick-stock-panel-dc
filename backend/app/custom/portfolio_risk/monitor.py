@@ -13,7 +13,7 @@ from app.market_time import cn_now
 from app.services.fs_utils import atomic_write_text
 from app.strategy import lots
 
-from .engine import MAX_AGE, Market, evaluate, recover, session
+from .engine import MAX_AGE, Market, evaluate, positive, recover, session
 from .feeds import FUYAO_KEY_MISSING, SYMBOL
 from .public_feed import PublicFeed
 from .risk_alerts import risk_key
@@ -21,6 +21,31 @@ from .risk_alerts import risk_key
 logger = logging.getLogger(__name__)
 PRIORITY = ("stop", "confirmed", "warn", "missing", "wait", "target", "recovered", "new", "normal")
 RISK = {"stop", "confirmed", "warn", "wait"}
+REFERENCE_FIELDS = ("as_of", "price", "profit", "line", "ma20", "peak", "atr", "giveback")
+
+
+def price_reference(row):
+    if row["as_of"] and row["price"] is not None:
+        return {field: row[field] for field in REFERENCE_FIELDS}
+    return None
+
+
+def with_close_reference(row, previous, bars, now):
+    """Keep reference prices out of the fields used to decide or deliver a signal."""
+    reference = None
+    lot = row["lot"]
+    if previous is not None and previous["lot"] == lot:
+        reference = previous.get("reference") or price_reference(previous)
+    if bars and (reference is None or reference["as_of"][:10] < bars[-1].day.isoformat()):
+        prior = evaluate(lot, Market(bars, "rest"), now)
+        reference = price_reference(prior)
+        last = bars[-1]
+        if (reference is None and last.day < now.date() and last.comparable
+                and all(positive(value) for value in (last.low, last.close, last.high))
+                and last.low <= last.close <= last.high):
+            reference = dict.fromkeys(REFERENCE_FIELDS)
+            reference.update(as_of=last.day.isoformat(), price=last.close)
+    return {**row, "reference": reference} if reference is not None else row
 
 
 def save(path, data):
@@ -119,6 +144,7 @@ class Monitor:
         except Exception:  # noqa: BLE001 -- providers may include credentials in errors
             markets = {}
         states, rows, events = {}, [], []
+        previous_rows = {row["lot"]["id"]: row for row in self.rows}
         for p in positions:
             key = str(
                 (
@@ -141,6 +167,8 @@ class Monitor:
                 row = evaluate(p, Market([], "offline", issue="数据格式异常，请核对该批次"), now)
             prior = self.book["states"].get(key, {})
             states[key], row, changed = step(prior, row, recover_immediately=self.store is None)
+            if row["phase"] == "pending":
+                row = with_close_reference(row, previous_rows.get(p["id"]), market.bars, now)
             rows.append(row)
             if changed:
                 events.append(
@@ -228,7 +256,14 @@ class Monitor:
                     )
                 rows.append(row)
             if missing:
-                rows = [evaluate(p, Market([], "offline", issue=missing), now) for p in positions]
+                previous_rows = {row["lot"]["id"]: row for row in self.rows}
+                for position in positions:
+                    row = evaluate(position, Market([], "offline", issue=missing), now)
+                    previous = previous_rows.get(position["id"])
+                    if (self.at and self.at.date() == now.date() and session(now) == "pending"
+                            and previous is not None and previous["phase"] in {"live", "break", "pending", "close"}):
+                        row = with_close_reference(row, previous, [], now)
+                    rows.append(row)
             events = self.book["events"]
             if isinstance(self.feed, PublicFeed):
                 # Imported Fuyao setup errors do not apply to the current public feed.

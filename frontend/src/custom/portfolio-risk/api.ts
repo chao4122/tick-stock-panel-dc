@@ -17,6 +17,7 @@ export type Row = {
   atr: number | null
   restricted: boolean
   as_of: string | null
+  reference?: Pick<Row, 'as_of' | 'price' | 'profit' | 'line' | 'ma20' | 'peak' | 'atr' | 'giveback'>
 }
 type Event = {
   at: string

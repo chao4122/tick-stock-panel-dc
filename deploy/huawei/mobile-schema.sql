@@ -61,3 +61,34 @@ CREATE TABLE IF NOT EXISTS tsp_mobile_ai_report (
     KEY ix_mobile_ai_report (portfolio_id, report_id),
     CONSTRAINT fk_mobile_ai_report_portfolio FOREIGN KEY (portfolio_id) REFERENCES tsp_portfolio (portfolio_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS tsp_mobile_daily_indicator (
+    portfolio_id BIGINT UNSIGNED NOT NULL,
+    symbol VARCHAR(12) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    as_of DATE NOT NULL,
+    generated_at DATETIME(6) NOT NULL,
+    payload JSON NOT NULL,
+    PRIMARY KEY (portfolio_id, symbol, as_of),
+    CONSTRAINT fk_mobile_daily_indicator_portfolio FOREIGN KEY (portfolio_id) REFERENCES tsp_portfolio (portfolio_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS tsp_mobile_task (
+    task_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    portfolio_id BIGINT UNSIGNED NOT NULL,
+    kind ENUM('review','analysis','daily_indicators') NOT NULL,
+    status ENUM('queued','running','succeeded','failed') NOT NULL,
+    payload JSON NOT NULL,
+    request_hash BINARY(32) NULL,
+    result JSON NULL,
+    message VARCHAR(255) NOT NULL DEFAULT '',
+    schedule_day DATE NULL,
+    attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    created_at DATETIME(6) NOT NULL,
+    available_at DATETIME(6) NOT NULL,
+    started_at DATETIME(6) NULL,
+    finished_at DATETIME(6) NULL,
+    UNIQUE KEY uq_mobile_task_schedule (portfolio_id,kind,schedule_day),
+    KEY ix_mobile_task_recent (portfolio_id,task_id),
+    KEY ix_mobile_task_work (portfolio_id,status,available_at,task_id),
+    CONSTRAINT fk_mobile_task_portfolio FOREIGN KEY (portfolio_id) REFERENCES tsp_portfolio (portfolio_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

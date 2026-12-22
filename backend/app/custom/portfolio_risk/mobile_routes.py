@@ -3,12 +3,12 @@
 import asyncio
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 from starlette.concurrency import run_in_threadpool
 
 from app.market_time import cn_now
 
-from . import mobile_ai, mobile_selection, mobile_store
+from . import daily_indicators, mobile_ai, mobile_selection, mobile_store, mobile_tasks
 
 
 def cloud_worker(request):
@@ -20,7 +20,32 @@ def cloud_worker(request):
 
 def mobile_routes():
     router = APIRouter()
-    model_slot = asyncio.Lock()
+    fallback_slot = asyncio.Lock()
+
+    def tasks_worker(request):
+        cloud_worker(request)
+        runner = getattr(request.app.state, "portfolio_tasks", None)
+        if runner is None:
+            raise HTTPException(503, "任务中心需要启用云端任务服务")
+        return runner
+
+    def model_slot(request):
+        runner = getattr(request.app.state, "portfolio_tasks", None)
+        return runner.model_slot if runner is not None else fallback_slot
+
+    @router.get("/tasks")
+    def list_tasks(request: Request, response: Response):
+        tasks_worker(request)
+        response.headers["Cache-Control"] = "no-store"
+        return mobile_tasks.recent()
+
+    @router.post("/tasks", status_code=202)
+    async def create_task(body: mobile_tasks.RequestBody, request: Request, response: Response):
+        runner = tasks_worker(request)
+        response.headers["Cache-Control"] = "no-store"
+        job = await run_in_threadpool(mobile_tasks.enqueue, body, cn_now())
+        runner.wake.set()
+        return job
 
     @router.get("/signals")
     def list_signals(request: Request, response: Response, kind: mobile_store.SignalKind | None = None, unread: bool = False):
@@ -79,9 +104,10 @@ def mobile_routes():
     async def test_model(request: Request):
         cloud_worker(request)
         draft = await mobile_ai.parse_draft(request)
-        if model_slot.locked():
+        slot = model_slot(request)
+        if slot.locked():
             raise HTTPException(429, "模型正在处理其他请求")
-        async with model_slot:
+        async with slot:
             await mobile_ai.call(mobile_ai.resolve_draft(draft), [{"role": "user", "content": "Reply exactly: OK"}])
         return {"ok": True}
 
@@ -94,13 +120,27 @@ def mobile_routes():
         response.headers["Cache-Control"] = "no-store"
         return mobile_ai.reports(before)
 
+    @router.get("/ai/reports/{report_id}")
+    def report_detail(
+        report_id: Annotated[int, Path(ge=1, le=2**64 - 1)], request: Request, response: Response,
+    ):
+        cloud_worker(request)
+        response.headers["Cache-Control"] = "no-store"
+        return mobile_ai.get_report(report_id)
+
+    @router.post("/ai/indicators")
+    def upload_indicators(body: daily_indicators.Publish, request: Request):
+        cloud_worker(request)
+        return daily_indicators.store_summaries(body, cn_now())
+
     @router.post("/ai/analyze")
     async def analyze(body: mobile_ai.Ask, request: Request, response: Response):
         worker = cloud_worker(request)
         response.headers["Cache-Control"] = "no-store"
-        if model_slot.locked():
+        slot = model_slot(request)
+        if slot.locked():
             raise HTTPException(429, "模型正在处理其他请求")
-        async with model_slot:
+        async with slot:
             result = await mobile_ai.analyze(body, worker, cn_now())
             return await run_in_threadpool(mobile_ai.archive_report, body, result, cn_now())
 

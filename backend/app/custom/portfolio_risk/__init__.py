@@ -95,6 +95,31 @@ def create_router(cloud: bool = False):
 
     if not cloud:
 
+        @router.post("/ai/indicators/publish")
+        def publish_ai_indicators(request: Request):
+            import polars as pl
+
+            from app.enriched_generation import EnrichedGenerationUnavailableError
+
+            from .daily_indicators import publish_from_desktop
+
+            worker = service(request)
+            repo = getattr(request.app.state, "repo", None)
+            if not isinstance(worker, CloudClient) or repo is None:
+                raise HTTPException(503, "请使用已连接云端的 PC 工作台")
+            if not write_lock.acquire(blocking=False):
+                raise HTTPException(409, "请等待本地计算完成")
+            try:
+                return publish_from_desktop(repo, worker, cn_now())
+            except EnrichedGenerationUnavailableError:
+                raise HTTPException(409, "请等待 PC 日线同步和指标重算完成") from None
+            except (OSError, pl.exceptions.PolarsError):
+                raise HTTPException(503, "无法读取 PC 日线，请检查数据后重试") from None
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from None
+            finally:
+                write_lock.release()
+
         @router.post("/selections/publish")
         def publish_selections(request: Request):
             from .mobile_screen import build_publication

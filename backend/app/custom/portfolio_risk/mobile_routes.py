@@ -1,6 +1,7 @@
 """Mobile routes hosted by the existing authenticated portfolio service."""
 
 import asyncio
+from contextlib import suppress
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
@@ -8,7 +9,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.market_time import cn_now
 
-from . import daily_indicators, mobile_ai, mobile_selection, mobile_store, mobile_tasks
+from . import daily_indicators, lifecycle, mobile_ai, mobile_selection, mobile_store, mobile_tasks
 
 
 def cloud_worker(request):
@@ -32,6 +33,43 @@ def mobile_routes():
     def model_slot(request):
         runner = getattr(request.app.state, "portfolio_tasks", None)
         return runner.model_slot if runner is not None else fallback_slot
+
+    @router.get("/trades")
+    def trades(request: Request, response: Response):
+        cloud_worker(request)
+        response.headers["Cache-Control"] = "no-store"
+        return lifecycle.overview(cn_now())
+
+    @router.put("/trades/budget")
+    def trade_budget(body: lifecycle.Budget, request: Request):
+        cloud_worker(request)
+        lifecycle.save_budget(body)
+        return {"ok": True}
+
+    @router.put("/trades/watch")
+    def trade_watch(body: lifecycle.Watch, request: Request):
+        cloud_worker(request)
+        lifecycle.save_watch(body, cn_now())
+        return {"ok": True}
+
+    @router.delete("/trades/watch/{symbol}")
+    def remove_watch(symbol: lifecycle.Symbol, request: Request):
+        cloud_worker(request)
+        lifecycle.remove_watch(symbol)
+        return {"ok": True}
+
+    @router.post("/trades/fills")
+    def trade_fill(body: lifecycle.Fill, request: Request):
+        worker = cloud_worker(request)
+        result = lifecycle.record(body, cn_now())
+        worker.wake.set()
+        return result
+
+    @router.post("/trades/signals/{signal_id}/ignore")
+    def ignore_trade(signal_id: Annotated[int, Path(ge=1, le=2**64 - 1)], request: Request):
+        cloud_worker(request)
+        lifecycle.ignore_signal(signal_id)
+        return {"ok": True}
 
     @router.get("/tasks")
     def list_tasks(request: Request, response: Response):
@@ -82,11 +120,9 @@ def mobile_routes():
     def publish(body: mobile_selection.Publish, request: Request):
         worker = cloud_worker(request)
         outcomes, events = mobile_selection.publish_selections(body, cn_now())
-        try:
+        # A notification failure does not change the already committed selection batch.
+        with suppress(HTTPException):
             mobile_store.deliver_signals(worker.send, "strategy", events)
-        except HTTPException:
-            # The batch already committed. A delivery failure must not imply an upload failure.
-            pass
         return {"outcomes": outcomes}
 
     @router.get("/ai/config")

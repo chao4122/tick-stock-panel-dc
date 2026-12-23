@@ -101,6 +101,7 @@ COPY backend/app ./app
 COPY tiers.yaml /app/tiers.yaml
 # 与源码目录保持相同的相对路径，/app/app/__init__.py 上溯两级后读取它。
 COPY frontend/package.json /frontend/package.json
+COPY frontend/src/lib/stocks.json /frontend/src/lib/stocks.json
 ENV STATIC_DIR=/app/static \
     TIERS_YAML=/app/tiers.yaml \
     DATA_DIR=/app/data \

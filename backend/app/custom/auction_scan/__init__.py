@@ -31,6 +31,7 @@ from app.extensions import (
 )
 from app.extensions.market_access import CoreMarketAccess
 from app.market_time import CN_TZ, cn_now
+from app.price_limits import is_a_share_stock_symbol as _is_a_share_stock_symbol
 from app.services.ext_data import ExtConfig, ExtConfigStore, ExtField, PullConfig
 
 logger = logging.getLogger(__name__)
@@ -67,22 +68,6 @@ def _to_finite_float(value: Any) -> float | None:
     except (TypeError, ValueError):
         return None
     return num if math.isfinite(num) else None
-
-
-def _is_a_share_stock_symbol(symbol: str) -> bool:
-    """判断代码是否为 A 股正股 (排除常见指数与 ETF 代码段)。"""
-    if "." not in symbol:
-        return False
-    code, market = symbol.upper().split(".", 1)
-    if len(code) != 6 or not code.isdigit():
-        return False
-    if market == "SH":
-        return code.startswith(("60", "68"))
-    if market == "SZ":
-        return code.startswith(("00", "30"))
-    if market == "BJ":
-        return code.startswith(("43", "83", "87", "92"))
-    return False
 
 
 def _timestamp_date_cn(ts_val: Any) -> date | None:

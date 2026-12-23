@@ -2,9 +2,9 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bell } from 'lucide-react'
 import { stockLabel } from '@/lib/stockNames'
-import { mobileApi, mobileKeys, mobileError, mobileTime, type Preferences, type SignalKind } from './mobileApi'
+import { mobileApi, mobileKeys, mobileError, mobileTime, type MobileSignal, type Preferences, type SignalKind } from './mobileApi'
 
-const labels: Record<SignalKind, string> = { risk: '持仓风控', movement: '行情异动', strategy: '策略信号' }
+const labels: Record<SignalKind, string> = { risk: '持仓风控', movement: '行情异动', strategy: '策略信号', trade: '交易提醒' }
 
 export function useMobileSignals(enabled: boolean) {
   return useQuery({
@@ -32,7 +32,7 @@ function NotificationSettings() {
             return (
               <label key={kind} className="pr-mobile-toggle">
                 {labels[kind]}
-                <input type="checkbox" checked={(save.isPending ? save.variables : data.preferences)[key]} disabled={save.isPending}
+                <input type="checkbox" checked={!!(save.isPending ? save.variables : data.preferences)[key]} disabled={save.isPending}
                   onChange={(event) => save.mutate({ ...data.preferences, [key]: event.target.checked })} />
               </label>
             )
@@ -44,9 +44,10 @@ function NotificationSettings() {
   )
 }
 
-export default function MobileSignals({ onAnalyze, onStrategy }: {
+export default function MobileSignals({ onAnalyze, onStrategy, onTrade }: {
   onAnalyze: (symbol: string, signalId: string) => void
   onStrategy: (id: string) => void
+  onTrade: (signal: MobileSignal) => void
 }) {
   const query = useMobileSignals(true)
   const client = useQueryClient()
@@ -55,6 +56,10 @@ export default function MobileSignals({ onAnalyze, onStrategy }: {
   const [settings, setSettings] = useState(false)
   const read = useMutation({
     mutationFn: mobileApi.read,
+    onSuccess: () => client.invalidateQueries({ queryKey: mobileKeys.signals }),
+  })
+  const ignore = useMutation({
+    mutationFn: mobileApi.ignoreTrade,
     onSuccess: () => client.invalidateQueries({ queryKey: mobileKeys.signals }),
   })
   const rows = (query.data?.signals ?? [])
@@ -85,8 +90,11 @@ export default function MobileSignals({ onAnalyze, onStrategy }: {
       {filter === 'movement' && query.data?.minute_status && <small>{query.data.minute_status}</small>}
       {query.isError && <p role="alert">{mobileError(query.error)} <button className="pr-ghost" onClick={() => void query.refetch()}>重试</button></p>}
       {read.isError && <p role="alert">{mobileError(read.error)}</p>}
+      {ignore.isError && <p role="alert">{mobileError(ignore.error)}</p>}
       {!query.isError && (query.isPending ? <p>正在读取信号…</p> : !rows.length && <p className="pr-card">暂无符合条件的信号。</p>)}
-      {rows.map((signal) => (
+      {rows.map((signal) => {
+        const inactive = signal.invalid_reason || (signal.expires_at && Date.parse(signal.expires_at) <= Date.now() ? '建议已过期' : '')
+        return (
         <details key={signal.id} className="pr-card pr-mobile-signal" data-urgent={Boolean(signal.urgent)}>
           <summary>
             <span className="pr-line">
@@ -95,15 +103,23 @@ export default function MobileSignals({ onAnalyze, onStrategy }: {
             </span>
             <strong>{stockLabel(signal.symbol, signal.name)} · {signal.title}</strong>
             <span>{signal.note}</span>
+            {signal.latest && <small>{signal.latest.reason ||
+              `盘中复核 · ${signal.latest.price} 元 · 建议 ${signal.latest.qty} 股`}</small>}
           </summary>
           <div className="pr-mobile-signal-actions">
             <small>{signal.delivery}</small>
             {!signal.read && <button className="pr-ghost" disabled={read.isPending} onClick={() => read.mutate([signal.id])}>标为已读</button>}
             {signal.strategy_id && <button className="pr-ghost" onClick={() => onStrategy(signal.strategy_id!)}>查看策略</button>}
-            <button className="pr-ghost" onClick={() => onAnalyze(signal.symbol, signal.id)}>AI 解读</button>
+            {signal.kind === 'trade' ? <>
+              {inactive && <small>{inactive}</small>}
+              <button className="pr-ghost" onClick={() => onTrade(signal)}>登记实际成交</button>
+              {!inactive && <button className="pr-ghost" disabled={ignore.isPending}
+                onClick={() => ignore.mutate(signal.id.split(':')[1])}>忽略</button>}
+            </> : <button className="pr-ghost" onClick={() => onAnalyze(signal.symbol, signal.id)}>AI 解读</button>}
           </div>
         </details>
-      ))}
+        )
+      })}
     </section>
   )
 }

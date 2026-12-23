@@ -92,3 +92,50 @@ CREATE TABLE IF NOT EXISTS tsp_mobile_task (
     KEY ix_mobile_task_work (portfolio_id,status,available_at,task_id),
     CONSTRAINT fk_mobile_task_portfolio FOREIGN KEY (portfolio_id) REFERENCES tsp_portfolio (portfolio_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS tsp_trade_config (
+    portfolio_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
+    payload JSON NOT NULL,
+    FOREIGN KEY (portfolio_id) REFERENCES tsp_portfolio (portfolio_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS tsp_trade_watch (
+    portfolio_id BIGINT UNSIGNED NOT NULL,
+    symbol VARCHAR(12) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    payload JSON NOT NULL,
+    PRIMARY KEY (portfolio_id,symbol),
+    FOREIGN KEY (portfolio_id) REFERENCES tsp_portfolio (portfolio_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS tsp_trade_cycle (
+    cycle_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    portfolio_id BIGINT UNSIGNED NOT NULL,
+    symbol VARCHAR(12) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    opened_on DATE NOT NULL,
+    closed_on DATE NULL,
+    baseline JSON NOT NULL,
+    KEY ix_trade_cycle (portfolio_id,symbol,closed_on),
+    FOREIGN KEY (portfolio_id) REFERENCES tsp_portfolio (portfolio_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS tsp_trade_fill (
+    fill_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    cycle_id BIGINT UNSIGNED NOT NULL,
+    portfolio_id BIGINT UNSIGNED NOT NULL,
+    request_id VARCHAR(80) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    request_hash BINARY(32) NOT NULL,
+    traded_at DATETIME(6) NOT NULL,
+    payload JSON NOT NULL,
+    UNIQUE KEY uq_trade_fill_request (portfolio_id,request_id),
+    KEY ix_trade_fill_time (cycle_id,traded_at,fill_id),
+    FOREIGN KEY (cycle_id) REFERENCES tsp_trade_cycle (cycle_id),
+    FOREIGN KEY (portfolio_id) REFERENCES tsp_portfolio (portfolio_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS tsp_trade_signal_state (
+    portfolio_id BIGINT UNSIGNED NOT NULL,
+    symbol VARCHAR(12) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    payload JSON NOT NULL,
+    PRIMARY KEY (portfolio_id,symbol),
+    FOREIGN KEY (portfolio_id) REFERENCES tsp_portfolio (portfolio_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

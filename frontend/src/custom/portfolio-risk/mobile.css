@@ -25,11 +25,12 @@
 .pr-mobile-filters > button { padding: 7px 9px; min-height: 36px; }
 .pr-mobile-filters > [aria-pressed="true"] { background: #e2efe2; border-color: #88b99d; }
 .pr-mobile-filters.pr-mobile-signal-toolbar {
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px;
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px;
 }
+.pr-lifecycle-entry { width: 100%; justify-content: space-between; margin-bottom: 12px; }
 .pr-wrap .pr-mobile-signal-toolbar > button {
   min-height: 40px; padding: 6px 2px; border-radius: 8px;
-  font-size: clamp(12px, 3.5vw, 14px); line-height: 1.25; white-space: nowrap;
+  font-size: clamp(10px, 3vw, 14px); line-height: 1.25; white-space: nowrap;
 }
 .pr-wrap .pr-mobile-signal-meta > :is(label, button) {
   display: inline-flex; align-items: center; min-height: 40px;

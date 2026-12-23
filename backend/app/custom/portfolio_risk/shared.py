@@ -92,7 +92,7 @@ def read_lots(cur):
     return rows
 
 
-def write_lot(cur, payload, key, expected, delete=False, importing=False):
+def write_lot(cur, payload, key, expected, delete=False, importing=False, from_trade=False):
     rev = revision(cur, lock=True)
     fingerprint = digest([payload, expected, delete])
     cur.execute(
@@ -112,6 +112,19 @@ def write_lot(cur, payload, key, expected, delete=False, importing=False):
             raise HTTPException(409, "该批次已被其他设备修改或移除，请关闭编辑框并刷新")
     if importing and before:
         raise ValueError("批次 ID 重复")
+    if not (from_trade or importing):
+        symbols = {p["symbol"] for p in (before, payload) if p and "symbol" in p}
+        changes_position = (
+            delete or not before
+            or any(payload[field] != before[field] for field in ("symbol", "qty", "buy_date", "cost_price"))
+        )
+        if symbols and changes_position:
+            cur.execute(
+                "SELECT cycle_id FROM tsp_trade_cycle WHERE portfolio_id=1 AND symbol IN %s AND closed_on IS NULL",
+                (tuple(symbols),),
+            )
+            if cur.fetchone():
+                raise HTTPException(409, "该持仓已纳入交易记录，请通过登记成交调整")
     if delete:
         cur.execute(
             "UPDATE tsp_lot SET deleted_at=UTC_TIMESTAMP(6),version=version+1 "

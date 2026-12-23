@@ -7,6 +7,7 @@ import secrets
 import subprocess
 import time
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -21,6 +22,7 @@ from app.custom.portfolio_risk import (
     cloud, cloud_indicators, create_router, daily_indicators, mobile_ai, mobile_routes, mobile_store, mobile_tasks, monitor,
 )
 from app.custom.portfolio_risk.client import ROOT, CloudClient
+from app.custom.portfolio_risk import lifecycle_signals
 from app.custom.portfolio_risk.engine import Bar, Market, Quote
 from app.custom.portfolio_risk.migrate import migrate
 from app.custom.portfolio_risk.monitor import Monitor
@@ -325,6 +327,122 @@ def test_phone_jobs_run_without_pc_and_persist_in_mysql(mysql, tmp_path, monkeyp
         assert len(analyzed) == 1
 
 
+def test_trade_lifecycle_preserves_opening_lots_and_sends_quantities(mysql, tmp_path, monkeypatch):
+    today = datetime(2024, 12, 16, 10, tzinfo=CN_TZ)
+    symbol, candidate, manual = "600000.SH", "300570.SZ", "000001.SZ"
+    monkeypatch.setattr(mobile_routes, "cn_now", lambda: today)
+    monkeypatch.setenv("TSP_PORTFOLIO_STORAGE", "mysql")
+    monkeypatch.setenv("TSP_RISK_PROVIDER", "fuyao")
+    monkeypatch.delenv("FUYAO_API_KEY", raising=False)
+    monkeypatch.delenv("TSP_RISK_NOTIFY", raising=False)
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    monkeypatch.setattr(settings, "auth_password", secrets.token_hex(16))
+    auth.invalidate_runtime_caches()
+    with transaction() as cur:
+        cur.execute("INSERT INTO tsp_portfolio (portfolio_id,display_name) VALUES(1,'Test')")
+        write_lot(cur, {"id": "lot_existing", "symbol": symbol, "cost_price": 50, "qty": 200, "stop_pct": 5,
+                        "target_pct": 0, "buy_date": "2024-12-12", "remind_date": None, "lead_days": 0},
+                  "test-trade-existing", None, importing=True)
+    base = ROOT + "/trades"
+    with TestClient(cloud.app) as phone:
+        assert phone.get(base).status_code == 401
+        assert phone.post("/api/auth/login", json={"password": settings.auth_password}).is_success
+        old = phone.get(base).json()
+        assert old["positions"] == [{"symbol": symbol, "qty": 200, "sellable": 200, "cost": 50}]
+        assert not old["fills"]
+        assert phone.put(base + "/budget", json={
+            "revision": old["revision"], "equity": "100000", "cash": "20000", "single_pct": "40",
+            "risk": "650", "reduce_pct": "50", "chase_pct": "2",
+        }).is_success
+        assert phone.put(base + "/watch", json={
+            "symbol": manual, "floor": "49", "ceiling": "52", "stop": "48", "through": "2024-12-16",
+        }).is_success
+        previous = lifecycle_signals.previous_day(today.date())
+        batch = phone.post(ROOT + "/selections", json={
+            "as_of": str(previous), "generated_at": today.isoformat(),
+            "batches": [{"strategy_id": lifecycle_signals.TURTLE, "version": "a" * 64, "rules": "测试突破",
+                         "picks": [{"symbol": candidate, "reason": "测试候选"}]}],
+        })
+        assert batch.is_success
+        version, config, held, plans = lifecycle_signals.scan_inputs(today)
+        assert set(plans) == {manual, candidate}
+        stamp = int(today.timestamp() * 1000)
+        entry = lifecycle_signals.entry_signal(
+            Market([Bar(previous, 51, 48, 50)], "live", Quote(50, stamp, 50, "观察样本")),
+            plans[manual], config, manual, today,
+        )
+        assert entry["qty"] == 300 and "单笔风险预算" in entry["note"]
+        assert lifecycle_signals.entry_signal(
+            Market([Bar(previous, 51, 48, 50)], "live", Quote(50, stamp - 180_000, 50)),
+            plans[manual], config, manual, today,
+        ) is None
+        days = sorted(previous - timedelta(days=i) for i in range(34)
+                      if daily_indicators._is_session(previous - timedelta(days=i)))
+        turtle = [Bar(day, 48.8, 48, 48.5) for day in days[:-1]] + [Bar(previous, 50, 49, 50)]
+        assert lifecycle_signals.entry_signal(Market(turtle, "live", Quote(50, stamp, 50)), None, config, candidate, today)["qty"]
+        entered = lifecycle_signals.persist(today, version, {manual: entry}, {}, held.keys())
+        assert len(entered) == 1
+        assert not lifecycle_signals.persist(today + timedelta(seconds=20), version, {manual: entry}, {}, held.keys())
+        assert phone.put(ROOT + "/signals/preferences", json={"trade_push": True}).is_success
+        notifications = []
+        mobile_store.deliver_signals(lambda title, note: notifications.append(note) or True, "trade", entered)
+        assert "观察样本" in notifications[0] and "建议 300 股" in notifications[0]
+        assert phone.get(ROOT + "/signals", params={"kind": "trade"}).json()["signals"][0]["qty"] == 300
+
+        def fill(side, qty, key, *, selected=symbol, signal_id=None, submit=True):
+            body = {
+                "symbol": selected, "side": side, "qty": qty, "price": "51", "fee": "1", "at": today.isoformat(),
+                "revision": phone.get(base).json()["revision"], "request_id": "test-lifecycle-" + key,
+                "stop_pct": "5" if side == "buy" else None, "signal_id": signal_id,
+            }
+            return phone.post(base + "/fills", json=body) if submit else body
+
+        recorded = fill("buy", 100, "entry", selected=manual, signal_id=str(entered[0]["id"]))
+        assert recorded.json()["action"] == "entry"
+        repeat = fill("buy", 100, "add", submit=False)
+        added = phone.post(base + "/fills", json=repeat)
+        assert added.is_success and added.json()["action"] == "add"
+        assert phone.post(base + "/fills", json=repeat).json() == added.json()
+        assert fill("sell", 300, "restricted").status_code == 422
+        old_lot = next(lot for lot in phone.get("/api/lots").json()["lots"] if lot["id"] == "lot_existing")
+        assert phone.delete("/api/lots/lot_existing", headers={
+            "Idempotency-Key": "test-trade-guard", "X-Lot-Version": str(old_lot["version"]),
+        }).status_code == 409
+        close = today.replace(hour=15, minute=35)
+        lot = {**old_lot, "qty": 200}
+        active = {
+            "lot": lot, "phase": "close", "as_of": str(close.date()), "price": 54.0,
+            "line": 51, "peak": 53, "ma20": 52, "state": "normal", "name": "",
+        }
+        assert lifecycle_signals.holding_signal([active], config, close)["action"] == "add"
+        reduction = lifecycle_signals.holding_signal([{**active, "state": "confirmed"}], config, close)
+        assert reduction["action"] == "reduce"
+        version = phone.get(base).json()["revision"]
+        lifecycle_signals.persist(close, version, {symbol: reduction}, {symbol: [active]}, {symbol}, config)
+        stop = lifecycle_signals.holding_signal([{**active, "state": "stop", "price": 45}], config, close)
+        assert stop["action"] == "exit" and stop["qty"] == 200
+
+        today += timedelta(days=1)
+        live = {**active, "phase": "live", "as_of": today.isoformat(), "price": 49.5}
+        assert not lifecycle_signals.persist(today, version, {}, {symbol: [live]}, {symbol}, config)
+        next_day = next(s for s in phone.get(ROOT + "/signals", params={"kind": "trade"}).json()["signals"] if s["action"] == "reduce")
+        assert next_day["latest"] == {"price": 49.5, "qty": 100, "reason": ""}
+        reduced = fill("sell", 100, "reduce").json()
+        assert reduced["action"] == "reduce" and reduced["allocations"][0]["lot_id"] == "lot_existing"
+        assert reduced["from_baseline"] and Decimal(reduced["realized"]) == 99
+        exited = fill("sell", 200, "exit").json()
+        assert exited["action"] == "exit" and not exited["remaining"]
+
+    with TestClient(cloud.app) as phone:
+        assert phone.post("/api/auth/login", json={"password": settings.auth_password}).is_success
+        saved = phone.get(base).json()
+        cycle = next(cycle for cycle in saved["cycles"] if cycle["symbol"] == symbol)
+        assert cycle["baseline"][0]["qty"] == 200 and cycle["closed_on"] == "2024-12-17"
+        assert [item["action"] for item in saved["fills"]] == ["exit", "reduce", "add", "entry"]
+        assert [(p["symbol"], p["qty"]) for p in saved["positions"]] == [(manual, 100)]
+        assert saved["config"]["cash"] == "25096"
+
+
 def test_shared_devices_and_migration(mysql, tmp_path, monkeypatch):
     monkeypatch.setenv("TSP_PORTFOLIO_STORAGE", "mysql")
     monkeypatch.setenv("TSP_RISK_PROVIDER", "fuyao")
@@ -466,7 +584,7 @@ def test_cloud_holding_alerts_merge_and_survive_restart(mysql, tmp_path):
         now = start + timedelta(seconds=seconds)
         value = start + timedelta(seconds=stamp) if stamp is not None else now
         market[symbol] = (
-            Market(bars, "live", Quote(price, int(value.timestamp() * 1000)))
+            Market(bars, "live", Quote(price, int(value.timestamp() * 1000), name="行情简称"))
             if price is not None else Market([], "offline", issue="行情中断")
         )
         market[other] = Market(bars, "live", Quote(other_price, int(now.timestamp() * 1000)))
@@ -477,6 +595,7 @@ def test_cloud_holding_alerts_merge_and_survive_restart(mysql, tmp_path):
 
     tick(0, 55)
     assert len(messages) == 1 and messages[0].count(symbol) == 1
+    assert messages[0].startswith(f"行情简称 · {symbol} · 浮盈保护预警")
     [first] = alerts()
     assert first["delivery"] == "已投递"
     assert first["title"] == "浮盈保护预警"
@@ -484,7 +603,8 @@ def test_cloud_holding_alerts_merge_and_survive_restart(mysql, tmp_path):
     tick(30, 57)
     assert alerts()[0]["title"] == "恢复待确认"
     tick(60, 55, other_price=55)
-    assert len(messages) == 2 and other in messages[-1] and symbol not in messages[-1]
+    assert len(messages) == 2 and symbol not in messages[-1]
+    assert messages[-1].startswith(f"平安银行 · {other} · 浮盈保护预警")
     assert alerts()[0]["read"]
 
     tick(90, 45)
@@ -525,6 +645,6 @@ def test_cloud_holding_alerts_merge_and_survive_restart(mysql, tmp_path):
     market[symbol] = Market([*bars, Bar(day, 61, 54, 55)], "close")
     market[other] = Market([*bars, Bar(day, 61, 57, 57)], "close")
     worker.tick(start.replace(hour=15, minute=5))
-    assert len(messages) == 5 and "趋势走弱" in messages[-1]
+    assert len(messages) == 5 and messages[-1].startswith(f"浦发银行 · {symbol} · 趋势走弱")
     assert len(alerts()) == 3 and alerts()[0]["title"] == "趋势走弱"
     assert not (tmp_path / "user_data" / "portfolio_risk" / "events.json").exists()

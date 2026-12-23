@@ -8,8 +8,9 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from .shared import digest, encode, local, revision, transaction, utc
+from .stock_display import stock_label
 
-SignalKind = Literal["risk", "movement", "strategy"]
+SignalKind = Literal["risk", "movement", "strategy", "trade"]
 SIGNAL_LIMIT = 50
 RISK_STATES = ("stop", "confirmed", "warn", "wait", "target", "recovering", "recovered", "closed")
 IMPORTANT_STATES = ("stop", "confirmed", "warn", "wait", "recovering")
@@ -21,6 +22,7 @@ class Preferences(BaseModel):
     risk_push: bool = True
     movement_push: bool = False
     strategy_push: bool = False
+    trade_push: bool = False
 
 
 class ReadSignals(BaseModel):
@@ -141,7 +143,10 @@ def deliver_signals(notifier, kind, events):
             "UPDATE tsp_mobile_signal SET delivery='投递结果未知' WHERE portfolio_id=1 AND signal_id IN %s",
             (ids,),
         )
-    content = "\n".join(f"{e['symbol']} · {e['title']} · {e['note']}" for e in events)
+    content = "\n".join(
+        f"{stock_label(event['symbol'], event.get('name'))} · {event['title']} · {event['note']}"
+        for event in events
+    )
     try:
         delivered = notifier("TSP 信号提醒", content)
     except Exception:  # Optional delivery must not prevent reading the persisted signal.

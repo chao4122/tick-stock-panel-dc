@@ -1,7 +1,9 @@
 import { request } from '@/lib/api'
 
 const root = '/api/custom/portfolio-risk'
-export type SignalKind = 'risk' | 'movement' | 'strategy'
+export type SignalKind = 'risk' | 'movement' | 'strategy' | 'trade'
+export const tradeLabels = { entry: '进场', add: '加仓', reduce: '减仓', exit: '离场' }
+export type TradeAction = keyof typeof tradeLabels
 export type MobileSignal = {
   id: string
   kind: SignalKind
@@ -14,6 +16,13 @@ export type MobileSignal = {
   delivery: string
   read: boolean
   strategy_id?: string
+  action?: TradeAction
+  qty?: number
+  stop?: number | null
+  price?: number
+  expires_at?: string
+  invalid_reason?: string
+  latest?: { price: number | null; qty: number; reason: string }
 }
 export type Preferences = Record<`${SignalKind}_push`, boolean>
 export type SelectionBatch = {
@@ -41,6 +50,26 @@ export type AnalysisReport = {
   sources: { label: string; at: string | null }[]
 }
 export type TaskRequest = { kind: 'review' } | { kind: 'analysis'; ask: AnalysisAsk }
+export type TradeBudget = {
+  equity: string; cash: string; single_pct: string; risk: string; reduce_pct: string; chase_pct: string; pc_candidates: boolean
+}
+export type TradePlan = {
+  symbol: string; floor: string; ceiling: string; stop: string; through: string; strategy_id?: string; batch_id?: string
+}
+export type TradeFill = {
+  symbol: string; side: 'buy' | 'sell'; at: string; qty: number; price: string; fee: string
+  stop_pct?: string; signal_id?: string; request_id: string; revision: number
+}
+export type TradeBook = {
+  revision: number
+  config: TradeBudget | null
+  watch: TradePlan[]
+  positions: { symbol: string; qty: number; sellable: number; cost: number }[]
+  cycles: { id: string; symbol: string; opened_on: string; closed_on: string | null; baseline: { qty: number; buy_date: string }[] }[]
+  fills: { id: string; cycle_id: string; symbol: string; at: string; action: TradeAction; qty: number
+    price: string; fee: string; remaining: number; realized: string | null; from_baseline: boolean
+    allocations: { lot_id: string; qty: number; cost: string }[] }[]
+}
 type TaskState = 'queued' | 'running' | 'succeeded' | 'failed'
 type TaskBase = {
   id: string
@@ -64,6 +93,7 @@ export const mobileKeys = {
   model: ['portfolio-mobile', 'model'] as const,
   reports: ['portfolio-mobile', 'reports'] as const,
   tasks: ['portfolio-mobile', 'tasks'] as const,
+  trades: ['portfolio-mobile', 'trades'] as const,
   submitTask: ['portfolio-mobile', 'submit-task'] as const,
 }
 
@@ -89,6 +119,12 @@ export const mobileApi = {
   report: (id: string) => request<AnalysisReport>(root + '/ai/reports/' + encodeURIComponent(id), { quiet: true, cache: 'no-store' }),
   tasks: () => request<{ tasks: MobileTask[] }>(root + '/tasks', { quiet: true, cache: 'no-store' }),
   submitTask: (task: TaskRequest) => request<MobileTask>(root + '/tasks', json('POST', task)),
+  trades: () => request<TradeBook>(root + '/trades', { quiet: true, cache: 'no-store' }),
+  tradeBudget: (data: TradeBudget & { revision: number }) => request(root + '/trades/budget', json('PUT', data)),
+  saveWatch: (plan: TradePlan) => request(root + '/trades/watch', json('PUT', plan)),
+  removeWatch: (symbol: string) => request(root + '/trades/watch/' + encodeURIComponent(symbol), { method: 'DELETE', quiet: true }),
+  recordFill: (fill: TradeFill) => request(root + '/trades/fills', json('POST', fill)),
+  ignoreTrade: (id: string) => request(root + '/trades/signals/' + encodeURIComponent(id) + '/ignore', json('POST', {})),
 }
 
 export const mobileTime = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'short' })

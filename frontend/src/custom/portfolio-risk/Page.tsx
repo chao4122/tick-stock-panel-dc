@@ -34,6 +34,7 @@ import MobileSignals, { useMobileSignals } from './MobileSignals'
 import MobileStrategies, { PublishSelections } from './MobileStrategies'
 import MobileAI, { type AnalysisTarget } from './MobileAI'
 import MobileTasks from './MobileTasks'
+import MobileLifecycle, { type TradeIntent } from './MobileLifecycle'
 import './risk.css'
 import './mobile.css'
 
@@ -519,6 +520,7 @@ export default function Page({ standalone = false }: { standalone?: boolean }) {
   const [editing, edit] = useState<Lot | null | undefined>()
   const [strategyId, setStrategyId] = useState('')
   const [analysisTarget, setAnalysisTarget] = useState<AnalysisTarget | null>(null)
+  const [tradeIntent, setTradeIntent] = useState<TradeIntent | null>(null)
   const query = useQuery({
     queryKey: QK.portfolioRisk,
     queryFn: riskApi.overview,
@@ -562,7 +564,15 @@ export default function Page({ standalone = false }: { standalone?: boolean }) {
     setTab(3)
   }
   const showHoldings = () => setTab(0)
+  const goTrades = (intent: TradeIntent | null) => {
+    setTradeIntent(intent)
+    setTab(5)
+  }
   const registerHolding = () => {
+    if (mobile) {
+      goTrades({ type: 'fill', side: 'buy' })
+      return
+    }
     showHoldings()
     edit(null)
   }
@@ -658,7 +668,7 @@ export default function Page({ standalone = false }: { standalone?: boolean }) {
             return (
             <button
               key={t}
-              aria-pressed={i === tab}
+              aria-pressed={i === tab || (mobile && tab === 5 && i === 0)}
               onClick={() => setTab(i)}
             >
               {mobile && <Icon size={17} aria-hidden="true" />}
@@ -667,6 +677,9 @@ export default function Page({ standalone = false }: { standalone?: boolean }) {
             </button>
           )})}
         </nav>
+        {mobile && tab === 0 && <button className="pr-outline pr-lifecycle-entry" onClick={() => goTrades(null)}>
+          持仓生命周期 <ChevronRight size={16} aria-hidden />
+        </button>}
         {tab === 0 &&
           (data.rows.length ? (
             <div className="pr-stack">
@@ -695,11 +708,16 @@ export default function Page({ standalone = false }: { standalone?: boolean }) {
             </section>
           ))}
         {mobile && tab === 1 && <MobileStrategies strategyId={strategyId} onSelect={setStrategyId}
+          onWatch={(symbol, strategy_id, batch_id) => goTrades({ type: 'watch', symbol, strategy_id, batch_id })}
           onAnalyze={(symbol, id, batchId) => analyze({ symbol, strategyId: id, batchId })} />}
         {mobile && tab === 2 && <MobileSignals onAnalyze={(symbol, signalId) => analyze({ symbol, signalId })}
+          onTrade={(signal) => goTrades({ type: 'fill', symbol: signal.symbol, signal,
+            side: signal.action === 'entry' || signal.action === 'add' ? 'buy' : 'sell' })}
           onStrategy={(id) => { setStrategyId(id); setTab(1) }} />}
         {mobile && tab === 3 && <MobileAI target={analysisTarget} holdings={data.rows} onTasks={() => setTab(4)} />}
         {mobile && tab === 4 && <MobileTasks onAnalysis={() => { setAnalysisTarget(null); setTab(3) }} />}
+        {mobile && tab === 5 && <MobileLifecycle key={tradeIntent ? JSON.stringify(tradeIntent) : 'book'}
+          intent={tradeIntent} setIntent={setTradeIntent} back={showHoldings} />}
         {!mobile && tab === 1 && (
           <section className="pr-card">
             <div className="pr-line">

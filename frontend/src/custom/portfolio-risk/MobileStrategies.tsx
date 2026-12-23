@@ -44,10 +44,11 @@ export function PublishSelections() {
   )
 }
 
-export default function MobileStrategies({ strategyId, onSelect, onAnalyze }: {
+export default function MobileStrategies({ strategyId, onSelect, onAnalyze, onWatch }: {
   strategyId: string
   onSelect: (id: string) => void
   onAnalyze: (symbol: string, strategy: string, batchId: string) => void
+  onWatch: (symbol: string, strategy: string, batchId: string) => void
 }) {
   const query = useMobileStrategies(true)
   const [group, setGroup] = useState<Group>('all')
@@ -85,6 +86,7 @@ export default function MobileStrategies({ strategyId, onSelect, onAnalyze }: {
               </summary>
               <p>{pick.reason}</p>
               <button className="pr-ghost" onClick={() => onAnalyze(pick.symbol, current.id, batch.batch_id)}>AI 解读入选依据</button>
+              <button className="pr-ghost" onClick={() => onWatch(pick.symbol, current.id, batch.batch_id)}>加入进场观察</button>
             </details>
           )))}
         </>

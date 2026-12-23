@@ -17,6 +17,7 @@ from .engine import MAX_AGE, Market, evaluate, positive, recover, session
 from .feeds import FUYAO_KEY_MISSING, SYMBOL
 from .public_feed import PublicFeed
 from .risk_alerts import risk_key
+from .stock_display import stock_label
 
 logger = logging.getLogger(__name__)
 PRIORITY = ("stop", "confirmed", "warn", "missing", "wait", "target", "recovered", "new", "normal")
@@ -208,7 +209,11 @@ class Monitor:
             self.rows = sorted(rows, key=lambda r: PRIORITY.index(r["state"]))
 
         if self.send and outgoing:
-            lines = [f"{event['symbol']} · {event['text']}" for event in outgoing]
+            names = {symbol: market.quote.name for symbol, market in markets.items() if market.quote}
+            lines = [
+                f"{stock_label(event['symbol'], names.get(event['symbol']))} · {event['text']}"
+                for event in outgoing
+            ]
             try:
                 ok = self.send("持仓复核 " + now.strftime("%H:%M"), "\n".join(lines))
             except Exception:  # noqa: BLE001 -- isolate optional delivery adapters

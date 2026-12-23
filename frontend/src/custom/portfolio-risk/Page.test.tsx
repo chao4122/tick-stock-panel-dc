@@ -6,8 +6,8 @@ import { expect, it, vi } from 'vitest'
 import { QK } from '@/lib/queryKeys'
 import Page from './Page'
 import { PublishSelections } from './MobileStrategies'
-import type { Overview, Row } from './api'
-import { mobileApi, mobileKeys, type AnalysisReport, type MobileSignal, type MobileTask } from './mobileApi'
+import { riskApi, type Overview, type Row } from './api'
+import { mobileApi, mobileKeys, type AnalysisReport, type MobileSignal, type MobileTask, type TradeBook } from './mobileApi'
 
 const row: Row = {
   lot: { id: 'fixed', symbol: '300570.SZ', qty: 100, cost_price: 100, stop_pct: 8, target_pct: 0, lead_days: 1 },
@@ -15,6 +15,60 @@ const row: Row = {
   price: null, peak: null, line: null, next_line: null, profit: null, giveback: null, ma20: null,
   atr: null, restricted: false, as_of: null,
 }
+
+it('手机交易提醒打开实际成交登记，并保留真实股数与信号来源', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
+  const overview: Overview = {
+    mode: 'cloud', storage: 'mysql', channel: '飞书', checked_at: null, issue: '', events: [], research: null, rows: [row],
+  }
+  const book: TradeBook = {
+    revision: 14, config: null, watch: [], cycles: [], fills: [],
+    positions: [{ symbol: row.lot.symbol, qty: 100, sellable: 100, cost: 100 }],
+  }
+  const signal: MobileSignal = {
+    id: 'mobile:41', kind: 'trade', action: 'reduce', title: '减仓提醒', note: '建议 100 股',
+    symbol: row.lot.symbol, read: true, delivery: '已投递', qty: 100, occurred_at: '2026-12-21T15:35:00+08:00',
+  }
+  client.setQueryData(QK.portfolioRisk, overview)
+  client.setQueryData(mobileKeys.trades, book)
+  client.setQueryData(mobileKeys.signals, { signals: [signal], minute_status: '' })
+  vi.spyOn(riskApi, 'overview').mockResolvedValue(overview)
+  vi.spyOn(mobileApi, 'trades').mockResolvedValue(book)
+  vi.spyOn(mobileApi, 'signals').mockResolvedValue({ signals: [signal], minute_status: '' })
+  const record = vi.spyOn(mobileApi, 'recordFill').mockResolvedValue({})
+  const click = (title: string) => act(async () => {
+    const button = [...host.querySelectorAll<HTMLButtonElement>('button')].find(el => el.textContent?.trim() === title)
+    expect(button).toBeTruthy()
+    button?.click()
+  })
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}><Page standalone /></QueryClientProvider>))
+    await click('持仓生命周期')
+    expect(host.querySelector('section[aria-label="持仓生命周期"]')?.textContent).toContain('现有持仓')
+    await click('信号提醒')
+    await click('交易提醒')
+    await click('登记实际成交')
+    const form = host.querySelector('form')!
+    await act(async () => {
+      const priceField = form.elements.namedItem('price') as HTMLInputElement
+      const quantityField = form.elements.namedItem('qty') as HTMLInputElement
+      priceField.value = '95'
+      quantityField.value = '50'
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    expect(record).toHaveBeenCalledWith(expect.objectContaining({
+      symbol: row.lot.symbol, side: 'sell', qty: 50, price: '95', signal_id: '41', revision: 14,
+    }))
+  } finally {
+    act(() => root.unmount())
+    client.clear()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  }
+})
 
 it('用独立入口同步 PC 日线指标并显示结果', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)

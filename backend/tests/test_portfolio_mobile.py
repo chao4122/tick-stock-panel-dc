@@ -1,6 +1,7 @@
+from contextlib import nullcontext
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from fastapi import FastAPI, HTTPException
@@ -63,6 +64,25 @@ def test_read_keys_validate_type_and_deduplicate():
     assert mobile_store.ReadSignals(ids=["risk:1", "risk:1", "mobile:4"]).keys() == {("risk", 1), ("mobile", 4)}
     with pytest.raises(HTTPException):
         mobile_store.ReadSignals(ids=["risk:0"]).keys()
+
+
+@pytest.mark.parametrize(("kind", "symbol", "provided", "label"), [
+    ("movement", "300570.SZ", "  行情简称  ", "行情简称 · 300570.SZ"),
+    ("strategy", "300570.SZ", "300570", "太辰光 · 300570.SZ"),
+    ("strategy", "999999.SZ", "名称待同步", "999999.SZ"),
+])
+def test_mobile_signal_push_uses_stock_name(monkeypatch, kind, symbol, provided, label):
+    cursor = SimpleNamespace(execute=Mock())
+    monkeypatch.setattr(mobile_store, "transaction", lambda: nullcontext(cursor))
+    monkeypatch.setattr(
+        mobile_store, "preferences",
+        lambda: mobile_store.Preferences(movement_push=True, strategy_push=True),
+    )
+    send = Mock(return_value=True)
+    mobile_store.deliver_signals(send, kind, [
+        {"id": 1, "symbol": symbol, "name": provided, "title": "测试信号", "note": "测试详情"},
+    ])
+    send.assert_called_once_with("TSP 信号提醒", f"{label} · 测试信号 · 测试详情")
 
 
 def test_cloud_model_test_reads_draft_and_never_saves_key(monkeypatch):

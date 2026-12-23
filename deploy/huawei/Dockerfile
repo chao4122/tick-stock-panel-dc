@@ -29,6 +29,7 @@ ENV TZ=Asia/Shanghai PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
 COPY packages/ /packages/
 COPY LICENSE tiers.yaml ./
 COPY frontend/package.json /frontend/package.json
+COPY frontend/src/lib/stocks.json /frontend/src/lib/stocks.json
 COPY backend/app/ ./app/
 COPY --from=h5 /web/dist/ ./static/
 RUN --mount=type=bind,source=scripts/check_distribution.py,target=/tmp/check_distribution.py \

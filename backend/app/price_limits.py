@@ -52,6 +52,13 @@ def is_risk_warning_name(name: str | None) -> bool:
 _GEM_PREFIXES = ("300", "301", "302")
 
 
+def is_a_share_stock_symbol(symbol: str) -> bool:
+    """Exclude common index, fund and B-share code ranges."""
+    code, _, market = symbol.upper().partition(".")
+    prefixes = {"SH": ("60", "68"), "SZ": ("00", "30"), "BJ": ("43", "83", "87", "92")}
+    return len(code) == 6 and code.isascii() and code.isdigit() and code.startswith(prefixes.get(market, ()))
+
+
 def board_limit_pct(symbol: str) -> float:
     if symbol.endswith(".BJ"):
         return BEIJING_BOARD_LIMIT

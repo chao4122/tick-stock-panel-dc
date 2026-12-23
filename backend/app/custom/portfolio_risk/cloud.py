@@ -77,15 +77,19 @@ async def lifespan(app):
             minute_watch = MinuteWatch(worker)
     app.state.portfolio_minute_watch = minute_watch
     task_loop = None
+    trade_watch = None
     app.state.portfolio_tasks = None
     worker.start()
     if minute_watch:
         minute_watch.start()
     if store:
+        from .lifecycle_signals import TradeWatch
         from .mobile_tasks import MobileTasks
 
         app.state.portfolio_tasks = MobileTasks(worker)
         task_loop = asyncio.create_task(app.state.portfolio_tasks.run())
+        trade_watch = TradeWatch(worker, market_feed())
+        trade_watch.start()
     try:
         yield
     finally:
@@ -93,6 +97,8 @@ async def lifespan(app):
             task_loop.cancel()
             with suppress(asyncio.CancelledError):
                 await task_loop
+        if trade_watch:
+            trade_watch.close()
         if minute_watch:
             minute_watch.close()
         worker.close()

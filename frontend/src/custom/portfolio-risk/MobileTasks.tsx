@@ -65,8 +65,7 @@ export default function MobileTasks({ onAnalysis }: { onAnalysis: () => void }) 
   const reviewActive = review.isPending || tasks.some(task => task.kind === 'review' && active(task))
   return (
     <section className="pr-stack" aria-label="任务中心">
-      <header className="pr-line">
-        <h2>任务中心</h2>
+      <header className="pr-task-toolbar">
         <button type="button" className="pr-ghost" aria-label="刷新任务" disabled={jobs.isFetching}
           onClick={() => void jobs.refetch()}><RefreshCw size={17} /></button>
       </header>

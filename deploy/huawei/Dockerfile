@@ -36,6 +36,7 @@ RUN --mount=type=bind,source=scripts/check_distribution.py,target=/tmp/check_dis
     python /tmp/check_distribution.py ./app ./static /packages && \
     install -d -m 0700 -o 10001 -g 10001 /app/data
 USER 10001:10001
-RUN python -c "from app.custom.portfolio_risk.cloud import app; from app.plugins.fuyao.client import FuyaoClient; from app.services import webhook_adapter, workload"
+# Include the normally lazy indicator path so a missing cloud dependency fails the build.
+RUN python -c "from app.custom.portfolio_risk.cloud import app; from app.indicators.pipeline import compute_indicators; from app.plugins.fuyao.client import FuyaoClient; from app.services import webhook_adapter, workload"
 EXPOSE 3018
 CMD ["python", "-m", "uvicorn", "app.custom.portfolio_risk.cloud:app", "--host", "0.0.0.0", "--port", "3018", "--workers", "1", "--no-proxy-headers", "--no-access-log"]

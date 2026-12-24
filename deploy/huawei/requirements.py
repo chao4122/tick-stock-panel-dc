@@ -17,6 +17,7 @@ pending = [
     "python-multipart",
     "httpx",
     "openai",
+    "psutil",
     "pyyaml",
     "tivelo-backtest",
     "tzdata",

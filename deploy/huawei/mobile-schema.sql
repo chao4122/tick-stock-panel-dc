@@ -1,3 +1,5 @@
+SET NAMES utf8mb4;
+
 CREATE TABLE IF NOT EXISTS tsp_mobile_preferences (
     portfolio_id BIGINT UNSIGNED NOT NULL,
     payload JSON NOT NULL,

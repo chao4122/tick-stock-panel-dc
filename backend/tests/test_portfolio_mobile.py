@@ -1,3 +1,5 @@
+import asyncio
+import json
 from contextlib import nullcontext
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
@@ -66,6 +68,23 @@ def test_read_keys_validate_type_and_deduplicate():
         mobile_store.ReadSignals(ids=["risk:0"]).keys()
 
 
+def test_legacy_signal_delivery_is_readable_and_new_signals_set_delivery(monkeypatch):
+    broken = "仅站内".encode().decode("cp1252")
+    now = datetime(2026, 12, 18, 15, tzinfo=CN_TZ)
+    cursor = SimpleNamespace(
+        execute=Mock(), rowcount=1, lastrowid=1,
+        fetchall=lambda: [{"signal_id": i, "kind": "trade", "symbol": "600584.SH",
+                           "occurred_at": now, "payload": "{}", "delivery": value, "read_at": None}
+                          for i, value in enumerate((broken, "已投递"), 1)],
+    )
+    monkeypatch.setattr(mobile_store, "transaction", lambda: nullcontext(cursor))
+    assert [s["delivery"] for s in mobile_store.signals("trade")] == ["仅站内", "已投递"]
+    mobile_store.insert_signal(cursor, "trade", "600584.SH", now, "key", {})
+    statement, parameters = cursor.execute.call_args.args
+    assert "payload,delivery" in statement
+    assert parameters[-1] == "仅站内"
+
+
 @pytest.mark.parametrize(("kind", "symbol", "provided", "label"), [
     ("movement", "300570.SZ", "  行情简称  ", "行情简称 · 300570.SZ"),
     ("strategy", "300570.SZ", "300570", "太辰光 · 300570.SZ"),
@@ -128,3 +147,48 @@ def test_analysis_snapshot_supplies_cited_dates_and_checks_target(monkeypatch):
                        {"label": "持仓参考行情", "at": "2026-12-17"}]
     with pytest.raises(HTTPException):
         mobile_ai.evidence(mobile_ai.Ask(symbol="600002.SH"), worker, None)
+
+
+def test_mobile_model_reports_truncated_completions(monkeypatch):
+    import httpx
+
+    async def respond(request):
+        assert json.loads(request.content)["max_tokens"] == 3000
+        return httpx.Response(200, json={"choices": [
+            {"index": 0, "message": {"role": "assistant", "content": "未完的报告"}, "finish_reason": "length"}
+        ]})
+
+    monkeypatch.setattr(mobile_ai, "httpx", SimpleNamespace(AsyncClient=lambda **kwargs: (
+        httpx.AsyncClient(transport=httpx.MockTransport(respond), **kwargs)
+    )))
+    config = {"model": "demo", "base_url": "https://api.openai.com/v1", "api_key": "test"}
+    with pytest.raises(HTTPException, match="报告未完成"):
+        asyncio.run(mobile_ai.call(config, [{"role": "user", "content": "test"}], limit=3000))
+
+
+def test_mobile_analysis_refreshes_missing_daily_data_after_close(monkeypatch):
+    now = datetime(2026, 12, 18, 16, tzinfo=CN_TZ)
+    summary = {"as_of": "2026-12-18", "price_basis": "raw", "close": 50.64,
+               "ma20": 56.09, "rsi_14": 35.42, "vol_ratio_5d": 1.07}
+    worker = SimpleNamespace(feed=object(), snapshot=lambda _: {
+        "checked_at": now.isoformat(),
+        "rows": [{"lot": {"symbol": "600584.SH", "cost_price": 52.86, "stop_pct": 5},
+                  "as_of": "2026-12-18", "profit": -4.2, "atr": 2.815, "peak": 52.03}],
+    })
+    monkeypatch.setattr(mobile_ai, "PublicFeed", object)
+    monkeypatch.setattr(mobile_ai, "get_config", lambda: {"model": "demo"})
+    monkeypatch.setattr(mobile_ai.daily_indicators, "read_summary", Mock(side_effect=[None, summary]))
+    refresh = Mock(return_value={"updated": 1})
+    monkeypatch.setattr(mobile_ai.cloud_indicators, "refresh", refresh)
+    model = AsyncMock(return_value="### 核心结论\n等待复核")
+    monkeypatch.setattr(mobile_ai, "call", model)
+
+    report = asyncio.run(mobile_ai.analyze(mobile_ai.Ask(symbol="600584.SH"), worker, now))
+    refresh.assert_called_once_with(["600584.SH"], now.date(), now)
+    assert report["name"] == "长电科技"
+    assert report["indicator_notice"] is None
+    daily, holding = report["metrics"]
+    assert {"label": "5 日量比", "value": "1.07 倍"} in daily["rows"]
+    assert {"label": "相对成本收益率", "value": "-4.20%"} in holding["rows"]
+    assert {"label": "固定止损线", "value": "50.2170 元"} in holding["rows"]
+    assert json.loads(model.await_args.args[1][-1]["content"])["指标与单位"] == report["metrics"]

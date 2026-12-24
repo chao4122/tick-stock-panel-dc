@@ -14,6 +14,12 @@ SignalKind = Literal["risk", "movement", "strategy", "trade"]
 SIGNAL_LIMIT = 50
 RISK_STATES = ("stop", "confirmed", "warn", "wait", "target", "recovering", "recovered", "closed")
 IMPORTANT_STATES = ("stop", "confirmed", "warn", "wait", "recovering")
+IN_APP_ONLY = "仅站内"
+
+# Older MySQL deployments interpreted the UTF-8 column default as MySQL latin1 (Windows-1252).
+_LEGACY_IN_APP = {
+    IN_APP_ONLY.encode("utf-8").decode(encoding) for encoding in ("cp1252", "latin1")
+}
 
 
 class Preferences(BaseModel):
@@ -97,7 +103,8 @@ def signals(kind=None, unread=False):
                 dict(
                     json.loads(r["payload"]), id=f"mobile:{r['signal_id']}", kind=r["kind"],
                     symbol=r["symbol"], occurred_at=local(r["occurred_at"]),
-                    delivery=r["delivery"], read=r["read_at"] is not None,
+                    delivery=IN_APP_ONLY if r["delivery"] in _LEGACY_IN_APP else r["delivery"],
+                    read=r["read_at"] is not None,
                 )
                 for r in cur.fetchall()
             )
@@ -125,9 +132,9 @@ def mark_read(keys):
 
 def insert_signal(cur, kind, symbol, at, key, payload):
     cur.execute(
-        "INSERT IGNORE INTO tsp_mobile_signal (portfolio_id,event_key,kind,symbol,occurred_at,payload) "
-        "VALUES(1,%s,%s,%s,%s,%s)",
-        (digest([kind, key]), kind, symbol, utc(at), encode(payload)),
+        "INSERT IGNORE INTO tsp_mobile_signal (portfolio_id,event_key,kind,symbol,occurred_at,payload,delivery) "
+        "VALUES(1,%s,%s,%s,%s,%s,%s)",
+        (digest([kind, key]), kind, symbol, utc(at), encode(payload), IN_APP_ONLY),
     )
     if cur.rowcount:
         return {"id": int(cur.lastrowid), "symbol": symbol, **payload}

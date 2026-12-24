@@ -691,6 +691,10 @@ async def _stream_openai(
 _LENGTH_FINISH_REASONS = {"length", "max_tokens", "max_output_tokens"}
 
 
+class AICompletionTruncated(RuntimeError):
+    """A model omitted part or all of its visible completion."""
+
+
 async def _iter_openai_text(stream) -> AsyncIterator[str]:
     """Normalize an OpenAI-compatible stream into complete text deltas.
 
@@ -805,6 +809,7 @@ async def probe_ai_config(
 async def call_openai_config(
     messages: Sequence[Message], *, api_key: str, base_url: str, model: str,
     protocol: str = "", timeout: float = 20.0, max_tokens: int | None = None, http_client=None,
+    reject_truncated: bool = False,
 ) -> str:
     """Call an explicit configuration without reading or writing the desktop selection."""
     from openai import AsyncOpenAI
@@ -830,7 +835,10 @@ async def call_openai_config(
             await client.close()
     if not getattr(resp, "choices", None):
         return ""
-    return str(resp.choices[0].message.content or "")
+    choice = resp.choices[0]
+    if reject_truncated and getattr(choice, "finish_reason", None) in _LENGTH_FINISH_REASONS:
+        raise AICompletionTruncated
+    return str(choice.message.content or "")
 
 
 # 不同模型可能拒绝 temperature 或 reasoning_effort。这里不靠模型名猜测,

@@ -250,7 +250,9 @@ it('切换手机页签后可以找回每次生成的报告并按 Markdown 阅读
       const report: AnalysisReport = {
         id: task.id, created_at,
         symbol: ask.symbol, topic: ask.topic, name: row.name, model: 'test-model', sources: [],
-        analysis: '**核心结论**\n> 等待复核\n### 关键依据\n- **重点数据**已校验',
+        analysis: '**核心结论**\n> 等待复核\n### 关键依据\n- **重点数据**已校验\n- **',
+        metrics: [{ title: 'PC 收盘日线指标（前复权）', at: '2026-12-21',
+          rows: [{ label: 'RSI(14)', value: '58.23' }] }],
       }
       saved.unshift(report)
       tasks[tasks.indexOf(task)] = { ...task, status: 'succeeded', finished_at: created_at, result: { report_id: report.id, name: report.name } }
@@ -277,6 +279,8 @@ it('切换手机页签后可以找回每次生成的报告并按 Markdown 阅读
     await openTab('任务')
     await settle()
     const taskCenter = host.querySelector('section[aria-label="任务中心"]')
+    expect(taskCenter?.querySelector('header h2')).toBeNull()
+    expect(taskCenter?.querySelector('button[aria-label="刷新任务"]')).not.toBeNull()
     const press = (name: string) => act(async () => {
       [...(taskCenter?.querySelectorAll('button') ?? [])].find(b => b.textContent?.trim() === name)?.click()
     })
@@ -284,6 +288,8 @@ it('切换手机页签后可以找回每次生成的报告并按 Markdown 阅读
     await press('查看报告')
     await settle()
     expect(taskCenter?.querySelector('.pr-ai-answer h3')?.textContent).toBe('核心结论')
+    expect(taskCenter?.querySelector('.pr-report-metrics dd')?.textContent).toBe('58.23')
+    expect(taskCenter?.querySelector('.pr-ai-answer')?.textContent).not.toContain('**')
     await press('一键复核持仓')
     await settle()
     expect(taskCenter?.textContent).toContain('复核完成')

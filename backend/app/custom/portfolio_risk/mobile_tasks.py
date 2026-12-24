@@ -128,6 +128,13 @@ def recover(now):
             "UPDATE tsp_mobile_task SET status='failed',finished_at=%s,message='服务重启中断了任务，请重新提交' "
             "WHERE portfolio_id=1 AND status='running'", (utc(now),),
         )
+        # Recover today's one-shot failures from the previous image, without replaying old dates.
+        cur.execute(
+            "UPDATE tsp_mobile_task SET status='queued',available_at=%s,finished_at=NULL,message='服务已更新，等待重新核验' "
+            "WHERE portfolio_id=1 AND status='failed' AND kind='daily_indicators' AND schedule_day=%s "
+            "AND attempts=1 AND result IS NULL AND message='任务执行失败，请稍后重试'",
+            (utc(now), now.date()),
+        )
 
 
 def finish(job, now, *, result=None, message="", failed=False, retry_at=None, report=None):
@@ -209,8 +216,14 @@ class MobileTasks:
             return {"failed": True, "message": "持仓复核超时，请稍后重试"}
         except HTTPException as exc:
             return {"failed": True, "message": str(exc.detail)[:255]}
-        except Exception:
-            logger.warning("手机任务执行失败，任务编号 %s", job["task_id"])
+        except Exception as exc:
+            if job["kind"] == "daily_indicators":
+                if isinstance(exc, ModuleNotFoundError):
+                    logger.error("盘后指标模块缺少依赖 %s，任务编号 %s", exc.name, job["task_id"])
+                    return {"failed": True, "message": "云端指标运行环境缺少依赖，请更新服务"}
+                logger.warning("盘后指标任务失败（%s），任务编号 %s", type(exc).__name__, job["task_id"])
+                return {"failed": True, "message": "盘后指标计算失败，请检查服务日志"}
+            logger.warning("手机任务执行失败（%s），任务编号 %s", type(exc).__name__, job["task_id"])
             return {"failed": True, "message": "任务执行失败，请稍后重试"}
 
     async def review(self):

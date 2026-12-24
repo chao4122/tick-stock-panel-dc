@@ -267,6 +267,14 @@ def test_phone_jobs_run_without_pc_and_persist_in_mysql(mysql, tmp_path, monkeyp
                   "test-task-lot", None, importing=True)
     mobile_tasks.schedule(close.replace(minute=34))
     assert mobile_tasks.recent() == {"tasks": []}
+    with transaction() as cur:
+        cur.execute(
+            "INSERT INTO tsp_mobile_task (portfolio_id,kind,status,payload,message,schedule_day,attempts,"
+            "created_at,available_at,started_at,finished_at) VALUES "
+            "(1,'daily_indicators','failed',JSON_OBJECT(),'任务执行失败，请稍后重试',%s,1,%s,%s,%s,%s)",
+            (close.date(), *([mobile_tasks.utc(close)] * 4)),
+        )
+        failed_daily_id = str(cur.lastrowid)
 
     def login(phone):
         assert phone.post("/api/auth/login", json={"password": settings.auth_password}).is_success
@@ -284,6 +292,7 @@ def test_phone_jobs_run_without_pc_and_persist_in_mysql(mysql, tmp_path, monkeyp
         assert phone.get(ROOT + "/tasks").status_code == 401
         login(phone)
         daily = wait_for(phone, "daily_indicators", "succeeded")
+        assert daily["id"] == failed_daily_id
         assert daily["result"] == {"as_of": str(close.date()), "updated": 1, "missing": []}
         summary = daily_indicators.read_summary(symbol, close.date())
         assert summary["price_basis"] == "raw"

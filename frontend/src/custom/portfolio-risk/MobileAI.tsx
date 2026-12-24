@@ -63,11 +63,26 @@ function ModelForm({ close }: { close: () => void }) {
 }
 
 export function ReportBody({ report }: { report: AnalysisReport }) {
+  const body = report.analysis.trimEnd().replace(/\r?\n[\t ]*(?:[-+*][\t ]+)?\*\*$/, '')
+  const formatted = body.replace(/^[\t ]*\*\*([^*\r\n]+)\*\*[\t ]*(?=\r?$)/gm, '### $1')
   return (
     <>
+      {report.indicator_notice && <p className="pr-report-notice">{report.indicator_notice}</p>}
+      {report.metrics?.map((group, index) => (
+        <section key={index} className="pr-report-metrics" aria-label={group.title}>
+          <div className="pr-report-meta">
+            <strong>{group.title}</strong>
+            {group.at && <small>{group.at.includes('T') ? mobileTime.format(new Date(group.at)) : group.at}</small>}
+          </div>
+          <dl>
+            {group.rows.map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+          </dl>
+        </section>
+      ))}
       <div className="pr-ai-answer">
-        <MarkdownRenderer content={report.analysis.replace(/^[\t ]*\*\*([^*\r\n]+)\*\*[\t ]*(?=\r?$)/gm, '### $1')} />
+        <MarkdownRenderer content={formatted} />
       </div>
+      {body !== report.analysis.trimEnd() && <p className="pr-report-notice">这份历史报告可能在结尾截断，可重新生成。</p>}
       {report.sources.length > 0 && <footer className="pr-ai-sources">
         {report.sources.map((source, i) => <small key={i}>{source.label} · {source.at || '时间待核验'}</small>)}
       </footer>}

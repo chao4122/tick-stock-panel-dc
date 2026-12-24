@@ -48,6 +48,8 @@ export type AnalysisReport = {
   analysis: string
   model: string
   sources: { label: string; at: string | null }[]
+  metrics?: { title: string; at: string | null; rows: { label: string; value: string }[] }[]
+  indicator_notice?: string | null
 }
 export type TaskRequest = { kind: 'review' } | { kind: 'analysis'; ask: AnalysisAsk }
 export type TradeBudget = {

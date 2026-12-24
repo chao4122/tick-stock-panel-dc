@@ -59,6 +59,12 @@
 .pr-ai-report > summary::-webkit-details-marker { display: none; }
 .pr-ai-report > summary svg { flex: none; color: var(--teal); }
 .pr-ai-report[open] > summary svg { transform: rotate(180deg); }
+.pr-report-metrics { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.pr-report-meta { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 8px; }
+.pr-report-metrics dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 10px 0 0; }
+.pr-report-metrics dt { font-size: 12px; color: var(--muted); }
+.pr-report-metrics dd { margin: 3px 0 0; color: var(--ink); font-size: 14px; font-variant-numeric: tabular-nums; }
+.pr-wrap .pr-report-notice { margin-top: 12px; font-size: 13px; }
 .pr-ai-answer { margin-top: 14px; overflow-wrap: anywhere; }
 .pr-wrap .pr-ai-answer :is(h1, h2, h3, h4) {
   margin: 16px 0 6px; color: var(--ink); font-size: 15px; font-weight: 700;
@@ -77,6 +83,7 @@
 .pr-ai-answer table { display: block; overflow-x: auto; border-collapse: collapse; font-size: 13px; }
 .pr-ai-answer :is(th, td) { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: start; }
 .pr-wrap .pr-ai-sources { margin: 14px 0 0; text-align: start; }
+.pr-task-toolbar { display: flex; justify-content: flex-end; }
 .pr-task-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .pr-wrap .pr-task-actions button { min-height: 44px; padding-inline: 5px; font-size: 13px; }
 .pr-task-card { gap: 8px; }

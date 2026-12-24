@@ -19,8 +19,13 @@ def _stock_names() -> dict[str, str]:
         return {}
 
 
-def stock_label(symbol: str, name: str | None = None) -> str:
+def stock_name(symbol: str, name: str | None = None) -> str:
     name = (name or "").strip()
     if not name.strip("-—") or name.lower() in _PLACEHOLDERS or _CODE.fullmatch(name):
-        name = _stock_names().get(symbol, "")
+        return _stock_names().get(symbol, "")
+    return name
+
+
+def stock_label(symbol: str, name: str | None = None) -> str:
+    name = stock_name(symbol, name)
     return f"{name} · {symbol}" if name else symbol
